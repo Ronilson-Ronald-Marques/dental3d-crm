@@ -1,4 +1,4 @@
-﻿from typing import List, Dict, Any
+from typing import List, Dict, Any
 
 def calcular_budget_inteligente(
     tipo_cliente: str,
