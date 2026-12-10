@@ -2,6 +2,16 @@ import os, json, uuid, ssl, time
 from urllib.parse import urlparse, unquote
 from datetime import datetime, timedelta, timezone, date
 from typing import List, Optional, Dict, Any
+import scramp
+if not hasattr(scramp, "make_channel_binding"):
+    def _make_channel_binding(name, ssl_socket):
+        if name == "tls-server-end-point" and ssl_socket is not None:
+            import hashlib
+            cert_der = ssl_socket.getpeercert(binary_form=True)
+            if cert_der:
+                return name, hashlib.sha256(cert_der).digest()
+        return None
+    scramp.make_channel_binding = _make_channel_binding
 import pg8000.native
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.responses import JSONResponse
