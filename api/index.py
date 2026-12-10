@@ -1,7 +1,7 @@
-import os, sys, json, uuid, ssl
+import os, json, uuid, ssl, time
 from urllib.parse import urlparse, unquote
 from datetime import datetime, timedelta, timezone, date
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 import pg8000.native
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.responses import JSONResponse
@@ -10,13 +10,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import jwt, JWTError
 from pydantic import BaseModel
 
-ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if ROOT_DIR not in sys.path:
-    sys.path.insert(0, ROOT_DIR)
-
-from api.services.budget_engine import calcular_budget_inteligente
-
-app = FastAPI(title="Dental3D CRM API - Lifecycle & Governance", version="3.0.0")
+app = FastAPI(title="Dental3D CRM API - Vercel Production", version="3.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -46,7 +40,36 @@ PROB_ETAPA = {
     "FECHADO_PERDIDO": 0
 }
 
-def get_db():
+def calcular_budget_inteligente(tipo_cliente: str, itens: List[Dict[str, Any]], catalogo: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    subtotal = 0.0
+    peso_total = 0.0
+    itens_calculados = []
+
+    for item in itens:
+        sku = item["sku"]
+        qtd = int(item["quantidade"])
+        prod = catalogo.get(sku)
+        if not prod or qtd <= 0:
+            continue
+        unit = float(prod["preco_b2b"] if tipo_cliente == "B2B" else prod["preco_b2c"])
+        total_item = round(unit * qtd, 2)
+        subtotal += total_item
+        peso_total += float(prod.get("peso_liquido_kg", 1.0)) * qtd
+        itens_calculados.append({
+            "sku": sku,
+            "nome": prod["nome"],
+            "quantidade": qtd,
+            "preco_unitario": unit,
+            "total_item": total_item
+        })
+
+    return {
+        "itens": itens_calculados,
+        "peso_total_kg": round(peso_total, 2),
+        "subtotal": round(subtotal, 2)
+    }
+
+def get_db(retries: int = 3):
     raw = (os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "").strip().strip("'").strip('"')
     if raw.startswith("psql "):
         raw = raw[5:].strip().strip("'").strip('"')
@@ -54,22 +77,32 @@ def get_db():
         raise HTTPException(status_code=500, detail="DATABASE_URL não configurada na Vercel.")
 
     parsed = urlparse(raw)
+    host = parsed.hostname or ""
+    if ".neon.tech" in host and "-pooler." not in host:
+        parts = host.split(".", 1)
+        host = f"{parts[0]}-pooler.{parts[1]}"
+
     ssl_ctx = ssl.create_default_context()
     ssl_ctx.check_hostname = False
     ssl_ctx.verify_mode = ssl.CERT_NONE
 
-    try:
-        return pg8000.native.Connection(
-            user=unquote(parsed.username or ""),
-            password=unquote(parsed.password or ""),
-            host=parsed.hostname,
-            port=parsed.port or 5432,
-            database=(parsed.path or "/neondb").lstrip("/"),
-            ssl_context=ssl_ctx,
-            timeout=10
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erro de conexão Neon: {str(e)}")
+    last_err = None
+    for attempt in range(1, retries + 1):
+        try:
+            return pg8000.native.Connection(
+                user=unquote(parsed.username or ""),
+                password=unquote(parsed.password or ""),
+                host=host,
+                port=parsed.port or 5432,
+                database=(parsed.path or "/neondb").lstrip("/"),
+                ssl_context=ssl_ctx,
+                timeout=15
+            )
+        except Exception as e:
+            last_err = e
+            if attempt < retries:
+                time.sleep(1.0 * attempt)
+    raise HTTPException(status_code=503, detail=f"Banco Neon indisponível após {retries} tentativas: {str(last_err)}")
 
 def rows_to_dicts(conn, rows):
     cols = [c["name"] for c in conn.columns]
@@ -95,9 +128,6 @@ def registrar_auditoria(conn, tenant_id: str, deal_id: str, evento: str, etapa_a
         VALUES (:tid, :did, :ev, :ant, :nova);
     """, tid=tenant_id, did=deal_id, ev=evento, ant=etapa_ant, nova=etapa_nova)
 
-# ==============================================================================
-# MODELOS PYDANTIC
-# ==============================================================================
 class LoginRequest(BaseModel):
     email: str
     senha: str
@@ -124,8 +154,8 @@ class ProductCreateRequest(BaseModel):
 
 class AccountCreateRequest(BaseModel):
     owner_id: Optional[str] = None
-    classificacao_inicial: str = "NOVO" # 'NOVO' (Novo Lead) ou 'BASE' (Cliente Base já ativo)
-    tipo_cliente: str # 'B2B' ou 'B2C'
+    classificacao_inicial: str = "NOVO"
+    tipo_cliente: str
     nome_contato: str
     empresa_clinica: str
     documento_cro_cnpj: str
@@ -183,9 +213,6 @@ def require_roles(allowed_roles: List[str]):
         return user
     return role_checker
 
-# ==============================================================================
-# ROTAS DE SAÚDE, AUTENTICAÇÃO E EQUIPE
-# ==============================================================================
 @app.get("/api/health")
 def health_check():
     conn = get_db()
@@ -270,9 +297,6 @@ def criar_usuario(payload: UserCreateRequest, user: dict = Depends(require_roles
     finally:
         conn.close()
 
-# ==============================================================================
-# PRODUTOS
-# ==============================================================================
 @app.get("/api/products")
 def listar_produtos(user: dict = Depends(get_current_user)):
     conn = get_db()
@@ -301,9 +325,6 @@ def criar_produto(payload: ProductCreateRequest, user: dict = Depends(require_ro
     finally:
         conn.close()
 
-# ==============================================================================
-# CLIENTES (NOVO LEAD vs CLIENTE BASE) + VENDEDOR RESPONSÁVEL + FLUXOS DISTINTOS
-# ==============================================================================
 @app.get("/api/accounts")
 def listar_clientes(user: dict = Depends(get_current_user)):
     conn = get_db()
@@ -313,7 +334,6 @@ def listar_clientes(user: dict = Depends(get_current_user)):
                    a.tipo_cliente, a.estagio_relacionamento, a.origem_captacao, a.nome_contato,
                    a.empresa_clinica, a.documento_cro_cnpj, a.whatsapp, a.cidade, a.uf,
                    a.impressoras_3d, a.consumo_estimado_kg_mes::float,
-                   TO_CHAR(a.ultima_compra_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS ultima_compra_fmt,
                    (SELECT COUNT(*) FROM billing_orders bo WHERE bo.account_id = a.id) AS total_pedidos_historico
             FROM accounts a
             LEFT JOIN users u ON u.id = a.owner_id
@@ -331,7 +351,6 @@ def listar_clientes(user: dict = Depends(get_current_user)):
 def criar_cliente_com_fluxo(payload: AccountCreateRequest, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
     conn = get_db()
     try:
-        # Se for vendedor logado e não especificou outro, assume o próprio; se gestor/admin, usa o vendedor selecionado
         candidato_owner = payload.owner_id or (user["sub"] if user["perfil"] == "vendedor" else None)
         owner_id = resolve_valid_user_id(conn, user["tenant_id"], candidato_owner)
 
@@ -393,7 +412,7 @@ def criar_oportunidade_cliente_base(account_id: str, payload: NovaOportunidadeBa
     try:
         acc_rows = conn.run("""
             SELECT id::text, owner_id::text, tipo_cliente, estagio_relacionamento, empresa_clinica,
-                   consumo_estimado_kg_mes::float, impressoras_3d
+                   consumo_estimado_kg_mes::float
             FROM accounts WHERE id = :aid AND tenant_id = :tid;
         """, aid=account_id, tid=user["tenant_id"])
         if not acc_rows:
@@ -406,7 +425,6 @@ def criar_oportunidade_cliente_base(account_id: str, payload: NovaOportunidadeBa
         valor_est = round(float(kg) * preco_ref, 2)
         titulo = payload.titulo_customizado or f"[Cliente Base • Nova Compra] {acc['empresa_clinica']} ({kg}kg)"
 
-        # Cliente Base pula triagem/amostra e inicia direto em Orçamento (BUDGET_ENVIADO)
         etapa_base = "BUDGET_ENVIADO"
         d_rows = conn.run("""
             INSERT INTO deals (tenant_id, account_id, user_id, titulo, etapa, valor_estimado, probabilidade)
@@ -417,16 +435,13 @@ def criar_oportunidade_cliente_base(account_id: str, payload: NovaOportunidadeBa
 
         registrar_auditoria(
             conn, user["tenant_id"], deal["id"],
-            f"[{user['nome']}] Abriu Nova Oportunidade para CLIENTE BASE '{acc['empresa_clinica']}' (histórico {acc['consumo_estimado_kg_mes']}kg/mês) direto na etapa de Orçamento.",
+            f"[{user['nome']}] Abriu Nova Oportunidade para CLIENTE BASE '{acc['empresa_clinica']}' direto na etapa de Orçamento.",
             None, etapa_base
         )
         return deal
     finally:
         conn.close()
 
-# ==============================================================================
-# FUNIL KANBAN + TRANSIÇÕES AUTOMÁTICAS DE CLASSIFICAÇÃO + PERDA + AUDITORIA
-# ==============================================================================
 @app.get("/api/deals")
 def listar_deals(user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
     conn = get_db()
@@ -436,7 +451,6 @@ def listar_deals(user: dict = Depends(require_roles(["admin", "gestor", "vendedo
                    d.motivo_perda, d.concorrente_citado, d.preco_concorrente_kg::float,
                    a.id::text AS account_id, a.tipo_cliente, a.estagio_relacionamento,
                    a.nome_contato, a.empresa_clinica, a.documento_cro_cnpj, a.whatsapp,
-                   a.impressoras_3d, a.consumo_estimado_kg_mes::float,
                    u.id::text AS vendedor_id, u.nome AS vendedor_nome
             FROM deals d
             JOIN accounts a ON a.id = d.account_id
@@ -485,12 +499,10 @@ def atualizar_etapa_deal(deal_id: str, payload: DealStageUpdateRequest, user: di
         """, et=nova_etapa, prob=PROB_ETAPA[nova_etapa], mp=payload.motivo_perda,
              conc=payload.concorrente_citado, pconc=payload.preco_concorrente_kg, did=deal_id)
 
-        # REGRA 1: Cliente Novo em Qualificação Técnica evolui de LEAD -> PROSPECT
         if nova_etapa == "QUALIFICACAO_TECNICA" and estagio_conta_atual == "LEAD":
             novo_estagio_conta = "PROSPECT"
             conn.run("UPDATE accounts SET estagio_relacionamento = 'PROSPECT' WHERE id = :aid;", aid=deal["account_id"])
 
-        # REGRA 2: Venda Fechada (FECHADO_GANHO) -> Evolui PROSPECT/LEAD para CLIENTE_ATIVO (Base), alimenta histórico e gera Faturamento
         billing_created = None
         if nova_etapa == "FECHADO_GANHO" and etapa_ant != "FECHADO_GANHO":
             novo_estagio_conta = "CLIENTE_ATIVO"
@@ -510,7 +522,6 @@ def atualizar_etapa_deal(deal_id: str, payload: DealStageUpdateRequest, user: di
             """, tid=user["tenant_id"], did=deal_id, bid=bud_id, aid=deal["account_id"], uid=deal["user_id"], val=deal["valor_estimado"])
             billing_created = rows_to_dicts(conn, bo_rows)[0]
 
-        # REGRA 3: Log completo de auditoria para o Gestor Comercial
         detalhe_perda = f" | Motivo: {payload.motivo_perda} (Concorrente: {payload.concorrente_citado or 'N/I'})" if nova_etapa == "FECHADO_PERDIDO" else ""
         detalhe_conta = f" | Classificação da conta: {estagio_conta_atual} -> {novo_estagio_conta}" if novo_estagio_conta != estagio_conta_atual else ""
         gatilho_txt = payload.evento_gatilho or f"[{user['nome']}] Moveu '{deal['empresa_clinica']}' de {etapa_ant} para {nova_etapa}{detalhe_conta}{detalhe_perda}"
@@ -527,9 +538,6 @@ def atualizar_etapa_deal(deal_id: str, payload: DealStageUpdateRequest, user: di
     finally:
         conn.close()
 
-# ==============================================================================
-# TRILHA DE AUDITORIA PARA O GESTOR COMERCIAL
-# ==============================================================================
 @app.get("/api/auditoria/logs")
 def listar_logs_auditoria(user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
     conn = get_db()
@@ -551,14 +559,11 @@ def listar_logs_auditoria(user: dict = Depends(require_roles(["admin", "gestor",
     finally:
         conn.close()
 
-# ==============================================================================
-# ORÇAMENTO (BUDGETS)
-# ==============================================================================
 @app.post("/api/budgets")
 def criar_budget_persistido(payload: BudgetCreateRequest, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
     conn = get_db()
     try:
-        p_rows = conn.run("SELECT sku, nome, peso_liquido_kg::float, preco_b2c::float, preco_b2b::float, upsell_sku, cross_sell_skus FROM products WHERE tenant_id = :tid AND ativo = TRUE;", tid=user["tenant_id"])
+        p_rows = conn.run("SELECT sku, nome, peso_liquido_kg::float, preco_b2c::float, preco_b2b::float FROM products WHERE tenant_id = :tid AND ativo = TRUE;", tid=user["tenant_id"])
         prods = rows_to_dicts(conn, p_rows)
         catalogo_dict = {p["sku"]: p for p in prods}
 
@@ -586,7 +591,7 @@ def criar_budget_persistido(payload: BudgetCreateRequest, user: dict = Depends(r
 
         registrar_auditoria(
             conn, user["tenant_id"], payload.deal_id,
-            f"[{user['nome']}] Gerou Orçamento {codigo_bud} no valor de R$ {valor_final:.2f} e avançou oportunidade para Orçamento Enviado.",
+            f"[{user['nome']}] Gerou Orçamento {codigo_bud} no valor de R$ {valor_final:.2f}.",
             etapa_ant, "BUDGET_ENVIADO"
         )
 
@@ -609,9 +614,6 @@ def listar_budgets(user: dict = Depends(get_current_user)):
     finally:
         conn.close()
 
-# ==============================================================================
-# FATURAMENTO & WHATSAPP
-# ==============================================================================
 @app.get("/api/faturamento/fila")
 def listar_fila_faturamento(user: dict = Depends(require_roles(["admin", "faturista", "gestor", "vendedor"]))):
     conn = get_db()
