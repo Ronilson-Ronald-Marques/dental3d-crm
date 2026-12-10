@@ -31,21 +31,9 @@
       </div>
     </div>
 
-    <nav id="main-nav" class="flex flex-wrap items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+        <nav id="main-nav" class="flex flex-wrap items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
       <button onclick="switchTab('admin-cadastros')" id="tab-admin-cadastros" data-roles="admin,gestor" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-amber-300 hover:text-white transition">
         <i class="fa-solid fa-gear mr-1"></i>Admin
-      </button>
-      <button onclick="switchTab('clientes')" id="tab-clientes" data-roles="admin,gestor,vendedor" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
-        <i class="fa-solid fa-address-book mr-1"></i>Clientes & Leads
-      </button>
-      <button onclick="switchTab('kanban')" id="tab-kanban" data-roles="admin,gestor,vendedor" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
-        <i class="fa-solid fa-columns mr-1"></i>Funil Kanban
-      </button>
-      <button onclick="switchTab('budget')" id="tab-budget" data-roles="admin,gestor,vendedor" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
-        <i class="fa-solid fa-file-invoice-dollar mr-1"></i>Budgets
-      </button>
-      <button onclick="switchTab('faturamento')" id="tab-faturamento" data-roles="admin,gestor,vendedor,faturista" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
-        <i class="fa-solid fa-file-invoice mr-1 text-emerald-400"></i>Faturamento
       </button>
       <button onclick="switchTab('dash-gestor')" id="tab-dash-gestor" data-roles="admin,gestor" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
         <i class="fa-solid fa-chart-line mr-1"></i>Gestor
@@ -55,6 +43,18 @@
       </button>
       <button onclick="switchTab('whatsapp')" id="tab-whatsapp" data-roles="admin,gestor,vendedor,faturista" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
         <i class="fa-brands fa-whatsapp mr-1 text-emerald-400"></i>WhatsApp
+      </button>
+      <button onclick="switchTab('clientes')" id="tab-clientes" data-roles="admin,gestor,vendedor" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
+        <i class="fa-solid fa-address-book mr-1"></i>Clientes & Leads
+      </button>
+      <button onclick="switchTab('kanban')" id="tab-kanban" data-roles="admin,gestor,vendedor" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
+        <i class="fa-solid fa-columns mr-1"></i>Funil Kanban
+      </button>
+      <button onclick="switchTab('budget')" id="tab-budget" data-roles="admin,gestor,vendedor" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
+        <i class="fa-solid fa-file-invoice-dollar mr-1"></i>Orçamento
+      </button>
+      <button onclick="switchTab('faturamento')" id="tab-faturamento" data-roles="admin,gestor,vendedor,faturista" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
+        <i class="fa-solid fa-file-invoice mr-1 text-emerald-400"></i>Faturamento
       </button>
     </nav>
 
@@ -785,7 +785,7 @@
     const homePorPerfil = {
       'admin': 'admin-cadastros',
       'gestor': 'dash-gestor',
-      'vendedor': 'clientes',
+      'vendedor': 'dash-vendedor',
       'faturista': 'faturamento'
     };
     switchTab(homePorPerfil[CURRENT_USER.perfil] || 'clientes');
