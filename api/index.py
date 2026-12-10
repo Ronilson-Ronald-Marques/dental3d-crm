@@ -387,14 +387,48 @@ def obter_resumo_dashboards(user: dict = Depends(get_current_user)):
     """, tid=tid)
     ranking_vendedores = rows_to_dicts(conn, r_rank)
 
-    # 3. Métricas Individuais do Usuário Logado (Vendedor)
+    # 3. Métricas Individuais do Usuário Logado (Vendedor - Mês Atual)
+    ensure_deals_numero_unico(conn)
     uid = user["sub"]
     r_usr = conn.run("SELECT meta_mensal::float, comissao_percent::float FROM users WHERE id = :uid;", uid=uid)
     meta_ind = float(r_usr[0][0]) if r_usr and r_usr[0][0] else 90000.0
     com_pct = float(r_usr[0][1]) if r_usr and r_usr[0][1] else 3.0
 
-    r_vend_fat = conn.run("SELECT COALESCE(SUM(valor_faturado), 0)::float FROM billing_orders WHERE tenant_id = :tid AND vendedor_id = :uid;", tid=tid, uid=uid)
-    realizado_ind = float(r_vend_fat[0][0]) if r_vend_fat else 0.0
+    r_vend_mes = conn.run("""
+        SELECT COALESCE(SUM(d.valor_estimado), 0)::float AS total_mes,
+               COUNT(d.id)::int AS qtd_vendas_mes
+        FROM deals d
+        WHERE d.tenant_id = :tid
+          AND d.user_id = :uid
+          AND d.etapa = 'FECHADO_GANHO'
+          AND DATE_TRUNC('month', d.atualizado_em AT TIME ZONE 'America/Sao_Paulo') =
+              DATE_TRUNC('month', NOW() AT TIME ZONE 'America/Sao_Paulo');
+    """, tid=tid, uid=uid)
+    vendas_mes_res = rows_to_dicts(conn, r_vend_mes)[0]
+    realizado_ind = float(vendas_mes_res["total_mes"])
+    qtd_vendas_mes = int(vendas_mes_res["qtd_vendas_mes"])
+
+    r_vend_vendas_lista = conn.run("""
+        SELECT d.id::text,
+               ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade,
+               d.titulo,
+               d.valor_estimado::float AS valor,
+               TO_CHAR(d.atualizado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS data_fechamento,
+               a.empresa_clinica,
+               a.tipo_cliente,
+               COALESCE(bo.status_faturamento, 'AGUARDANDO_CONFERENCIA') AS status_faturamento,
+               bo.numero_nfe
+        FROM deals d
+        JOIN accounts a ON a.id = d.account_id
+        LEFT JOIN billing_orders bo ON bo.deal_id = d.id
+        WHERE d.tenant_id = :tid
+          AND d.user_id = :uid
+          AND d.etapa = 'FECHADO_GANHO'
+          AND DATE_TRUNC('month', d.atualizado_em AT TIME ZONE 'America/Sao_Paulo') =
+              DATE_TRUNC('month', NOW() AT TIME ZONE 'America/Sao_Paulo')
+        ORDER BY d.atualizado_em DESC;
+    """, tid=tid, uid=uid)
+    vendas_realizadas_mes_lista = rows_to_dicts(conn, r_vend_vendas_lista)
 
     r_vend_pipe = conn.run("""
         SELECT COALESCE(SUM(valor_estimado), 0)::float AS pipe,
@@ -432,8 +466,11 @@ def obter_resumo_dashboards(user: dict = Depends(get_current_user)):
             "ranking_vendedores": ranking_vendedores
         },
         "vendedor": {
+            "mes_referencia": datetime.now().strftime("%m/%Y"),
             "meta_mensal": meta_ind,
             "realizado": realizado_ind,
+            "qtd_vendas_mes": qtd_vendas_mes,
+            "vendas_mes_lista": vendas_realizadas_mes_lista,
             "percentual_meta": round((realizado_ind / meta_ind) * 100, 1) if meta_ind > 0 else 0.0,
             "comissao_projetada": round(realizado_ind * (com_pct / 100.0), 2),
             "comissao_percent": com_pct,

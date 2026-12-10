@@ -358,47 +358,71 @@
       </div>
     </section>
 
-    <!-- 2. DASHBOARD VENDEDOR (KPIs REAIS DO VENDEDOR LOGADO) -->
+    <!-- 2. DASHBOARD VENDEDOR (VENDAS REALIZADAS NO MÊS + META + COMISSÃO) -->
     <section id="view-dash-vendedor" class="hidden space-y-6">
-      <div class="flex items-center justify-between">
-        <h2 class="text-base font-bold text-white">Meu Painel Comercial & Carteira Ativa</h2>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-white">Painel Comercial do Vendedor — Competência <span id="kpi-vend-mes-ref" class="text-cyan-400"></span></h2>
+          <p class="text-xs text-slate-400">Acompanhamento em tempo real das vendas realizadas no mês, atingimento de meta e comissão projetada.</p>
+        </div>
         <button onclick="carregarDashboardsReais()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs">
           <i class="fa-solid fa-rotate mr-1"></i> Atualizar Meus Dados
         </button>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="bg-slate-900 border border-emerald-500/40 p-5 rounded-2xl">
+          <div class="flex items-center justify-between">
+            <p class="text-xs font-semibold text-emerald-300">Vendas Realizadas no Mês</p>
+            <i class="fa-solid fa-circle-check text-emerald-400"></i>
+          </div>
+          <h3 id="kpi-vend-realizado" class="text-2xl font-bold text-emerald-400 mt-1">R$ 0,00</h3>
+          <p id="kpi-vend-qtd-mes" class="text-[11px] text-slate-300 mt-1">0 venda(s) fechada(s) no mês</p>
+        </div>
+
         <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
-          <p class="text-xs text-slate-400">Realizado vs. Meta Mensal</p>
+          <p class="text-xs text-slate-400">Atingimento da Meta Mensal</p>
           <div class="flex items-baseline justify-between mt-1">
-            <h3 id="kpi-vend-realizado" class="text-xl font-bold text-white">R$ 0,00</h3>
-            <span id="kpi-vend-pct" class="text-xs font-bold text-cyan-400">0%</span>
+            <h3 id="kpi-vend-pct" class="text-2xl font-bold text-white">0%</h3>
+            <span id="kpi-vend-meta-alvo" class="text-[11px] text-slate-400">Meta: R$ 0,00</span>
           </div>
           <div class="w-full bg-slate-800 h-2 rounded-full mt-2.5 overflow-hidden">
             <div id="kpi-vend-barra" class="bg-cyan-500 h-2 rounded-full transition-all" style="width: 0%"></div>
           </div>
-          <p id="kpi-vend-meta-alvo" class="text-[11px] text-slate-400 mt-1.5">Meta: R$ 0,00</p>
+          <p id="kpi-vend-falta-meta" class="text-[11px] text-cyan-400 mt-1.5">Falta: R$ 0,00</p>
         </div>
+
         <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
-          <p class="text-xs text-slate-400">Comissão Projetada</p>
-          <h3 id="kpi-vend-comissao" class="text-2xl font-bold text-emerald-400 mt-1">R$ 0,00</h3>
+          <p class="text-xs text-slate-400">Comissão Realizada no Mês</p>
+          <h3 id="kpi-vend-comissao" class="text-2xl font-bold text-amber-400 mt-1">R$ 0,00</h3>
           <p id="kpi-vend-com-pct" class="text-[11px] text-slate-400 mt-1">Taxa base: 3%</p>
         </div>
+
         <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
-          <p class="text-xs text-slate-400">Meu Pipeline em Negociação</p>
+          <p class="text-xs text-slate-400">Pipeline em Negociação</p>
           <h3 id="kpi-vend-pipeline" class="text-2xl font-bold text-cyan-400 mt-1">R$ 0,00</h3>
-          <p id="kpi-vend-abertos" class="text-[11px] text-slate-400 mt-1">0 oportunidades abertas</p>
-        </div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
-          <p class="text-xs text-slate-400">Contas Sob Minha Gestão</p>
-          <h3 id="kpi-vend-contas" class="text-2xl font-bold text-amber-400 mt-1">0 Clientes</h3>
-          <p class="text-[11px] text-slate-400 mt-1">Base Ativa + Prospects</p>
+          <p id="kpi-vend-abertos" class="text-[11px] text-slate-400 mt-1">0 oportunidade(s) aberta(s)</p>
         </div>
       </div>
 
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-        <h3 class="text-sm font-bold text-white"><i class="fa-solid fa-star text-amber-400 mr-1.5"></i>Minha Carteira Prioritária (Ação Rápida)</h3>
-        <div id="lista-carteira-vendedor" class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs"></div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Relação das Vendas Realizadas no Mês -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-white"><i class="fa-solid fa-trophy text-emerald-400 mr-1.5"></i>Vendas Concluídas no Mês</h3>
+            <span id="badge-total-vendas-mes" class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">0 vendas</span>
+          </div>
+          <div id="lista-vendas-mes-vendedor" class="space-y-2.5 max-h-80 overflow-y-auto text-xs"></div>
+        </div>
+
+        <!-- Carteira Prioritária -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-white"><i class="fa-solid fa-star text-amber-400 mr-1.5"></i>Minha Carteira Ativa (Ação Rápida)</h3>
+            <span id="kpi-vend-contas" class="text-[11px] text-slate-400">0 contas</span>
+          </div>
+          <div id="lista-carteira-vendedor" class="space-y-2.5 max-h-80 overflow-y-auto text-xs"></div>
+        </div>
       </div>
     </section>
 
@@ -781,17 +805,56 @@
         });
       }
 
-      // 2. Preenche KPIs do Vendedor
+      // 2. Preenche KPIs e Lista de Vendas Realizadas no Mês do Vendedor
       const v = data.vendedor;
+      if (document.getElementById('kpi-vend-mes-ref')) {
+        document.getElementById('kpi-vend-mes-ref').innerText = v.mes_referencia || '';
+      }
       document.getElementById('kpi-vend-realizado').innerText = fmtBRL(v.realizado);
+      if (document.getElementById('kpi-vend-qtd-mes')) {
+        document.getElementById('kpi-vend-qtd-mes').innerText = `${v.qtd_vendas_mes || 0} venda(s) fechada(s) no mês`;
+      }
       document.getElementById('kpi-vend-pct').innerText = `${v.percentual_meta}%`;
       document.getElementById('kpi-vend-barra').style.width = `${Math.min(100, v.percentual_meta)}%`;
-      document.getElementById('kpi-vend-meta-alvo').innerText = `Meta Mensal: ${fmtBRL(v.meta_mensal)}`;
+      document.getElementById('kpi-vend-meta-alvo').innerText = `Meta: ${fmtBRL(v.meta_mensal)}`;
+
+      const faltaMeta = Math.max(0, Number(v.meta_mensal || 0) - Number(v.realizado || 0));
+      if (document.getElementById('kpi-vend-falta-meta')) {
+        document.getElementById('kpi-vend-falta-meta').innerText = faltaMeta > 0
+          ? `Falta para meta: ${fmtBRL(faltaMeta)}`
+          : 'Meta mensal atingida!';
+      }
+
       document.getElementById('kpi-vend-comissao').innerText = fmtBRL(v.comissao_projetada);
       document.getElementById('kpi-vend-com-pct').innerText = `Comissão configurada: ${v.comissao_percent}%`;
       document.getElementById('kpi-vend-pipeline').innerText = fmtBRL(v.pipeline_ativo);
       document.getElementById('kpi-vend-abertos').innerText = `${v.deals_abertos} oportunidade(s) aberta(s)`;
       document.getElementById('kpi-vend-contas').innerText = `${v.carteira.length} Conta(s)`;
+
+      const vendasMesEl = document.getElementById('lista-vendas-mes-vendedor');
+      const badgeVendasMes = document.getElementById('badge-total-vendas-mes');
+      const listaVendasMes = v.vendas_mes_lista || [];
+      if (badgeVendasMes) badgeVendasMes.innerText = `${listaVendasMes.length} venda(s)`;
+
+      if (vendasMesEl) {
+        vendasMesEl.innerHTML = listaVendasMes.length ? listaVendasMes.map(vm => `
+          <div class="p-3.5 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono text-[10px] font-bold">${vm.codigo_oportunidade}</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${vm.tipo_cliente}</span>
+                <span class="text-[10px] text-slate-400">${vm.data_fechamento}</span>
+              </div>
+              <p class="font-bold text-white text-sm mt-1">${vm.empresa_clinica}</p>
+              <p class="text-[11px] text-slate-400">Faturamento: <strong class="text-slate-200">${vm.status_faturamento}</strong>${vm.numero_nfe ? ` • NF-e ${vm.numero_nfe}` : ''}</p>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="text-sm font-bold text-emerald-400">${fmtBRL(vm.valor)}</p>
+              <span class="text-[10px] text-emerald-300 font-semibold">FECHADO GANHO</span>
+            </div>
+          </div>
+        `).join('') : '<p class="text-slate-400 py-4 text-center">Nenhuma venda fechada com ganho neste mês ainda.</p>';
+      }
 
       const cartEl = document.getElementById('lista-carteira-vendedor');
       if (cartEl) {
