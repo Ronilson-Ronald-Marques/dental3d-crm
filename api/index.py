@@ -136,6 +136,24 @@ def rows_to_dicts(conn, rows):
 
 _schema_evolutions_checked = False
 
+def ensure_billing_status_constraint(conn):
+    try:
+        conn.run("ALTER TABLE billing_orders DROP CONSTRAINT IF EXISTS billing_orders_status_faturamento_check;")
+        conn.run("""
+            ALTER TABLE billing_orders ADD CONSTRAINT billing_orders_status_faturamento_check
+            CHECK (status_faturamento IN (
+                'AGUARDANDO_CONFERENCIA',
+                'NFE_EMITIDA',
+                'EM_SEPARACAO_EMBALAGEM',
+                'DESPACHADO_LOGISTICA',
+                'DESPACHADO_TRANSPORTADORA',
+                'ENTREGUE_CLIENTE',
+                'CANCELADO'
+            ));
+        """)
+    except Exception:
+        pass
+
 def ensure_schema_evolutions(conn):
     global _schema_evolutions_checked
     if _schema_evolutions_checked:
@@ -152,6 +170,7 @@ def ensure_schema_evolutions(conn):
         # 3. Ampliação da coluna de auditoria
         conn.run("ALTER TABLE automation_logs ALTER COLUMN evento_gatilho TYPE TEXT;")
         # 4. Campos de Logística & Entrega na tabela billing_orders
+        ensure_billing_status_constraint(conn)
         conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS transportadora VARCHAR(120);")
         conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_prevista_entrega DATE;")
         conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_separacao_em TIMESTAMPTZ;")
@@ -360,7 +379,9 @@ def health_check():
         ("col_log_ent", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_entrega_cliente TIMESTAMPTZ;"),
         ("col_log_rec", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS recebedor_nome VARCHAR(120);"),
         ("col_log_sla", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS entregue_no_prazo BOOLEAN DEFAULT TRUE;"),
-        ("col_log_obs", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS observacao_logistica TEXT;")
+        ("col_log_obs", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS observacao_logistica TEXT;"),
+        ("drop_bo_status_chk", "ALTER TABLE billing_orders DROP CONSTRAINT IF EXISTS billing_orders_status_faturamento_check;"),
+        ("add_bo_status_chk", "ALTER TABLE billing_orders ADD CONSTRAINT billing_orders_status_faturamento_check CHECK (status_faturamento IN ('AGUARDANDO_CONFERENCIA', 'NFE_EMITIDA', 'EM_SEPARACAO_EMBALAGEM', 'DESPACHADO_LOGISTICA', 'DESPACHADO_TRANSPORTADORA', 'ENTREGUE_CLIENTE', 'CANCELADO'));")
     ]
     for nome_cmd, sql_cmd in comandos:
         try:
@@ -1221,6 +1242,7 @@ def atualizar_faturamento(order_id: str, payload: FaturamentoUpdateRequest, user
 def atualizar_etapa_logistica(order_id: str, payload: LogisticaUpdateRequest, user: dict = Depends(require_roles(["admin", "logistica", "gestor"]))):
     conn = get_db()
     ensure_schema_evolutions(conn)
+    ensure_billing_status_constraint(conn)
     acao = payload.acao.upper().strip()
 
     if acao == "SEPARAR_EMBALAR":
