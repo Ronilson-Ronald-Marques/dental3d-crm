@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dental3D CRM — Quantum 3D | PostgreSQL Neon</title>
+  <title>Dental3D CRM — Quantum 3D | Ciclo de Vida & Governança</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
@@ -25,13 +25,13 @@
       <div>
         <div class="flex items-center gap-2">
           <span class="font-bold text-base">Dental3D CRM</span>
-          <span class="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-medium">Neon DB Ativo</span>
+          <span class="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-medium">Quantum 3D</span>
         </div>
-        <p class="text-[11px] text-slate-400">Quantum 3D • Persistência Real</p>
+        <p class="text-[11px] text-slate-400">Aquisição & Expansão de Base</p>
       </div>
     </div>
 
-        <nav id="main-nav" class="flex flex-wrap items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+    <nav id="main-nav" class="flex flex-wrap items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
       <button onclick="switchTab('admin-cadastros')" id="tab-admin-cadastros" data-roles="admin,gestor" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-amber-300 hover:text-white transition">
         <i class="fa-solid fa-gear mr-1"></i>Admin
       </button>
@@ -69,8 +69,39 @@
     </div>
   </header>
 
+  <!-- MODAL DE OPORTUNIDADE PERDIDA -->
+  <div id="modal-perda" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-red-500/40 rounded-2xl max-w-md w-full p-6 space-y-4 text-xs">
+      <h3 class="text-base font-bold text-red-400"><i class="fa-solid fa-circle-xmark mr-1.5"></i>Registrar Oportunidade Perdida</h3>
+      <p class="text-slate-300">Informe o motivo e o concorrente para alimentar o Índice de Posicionamento e a auditoria do Gestor Comercial.</p>
+      <input type="hidden" id="perda-deal-id" />
+      <input type="hidden" id="perda-empresa" />
+      <div>
+        <label class="block text-slate-400 mb-1">Motivo Principal da Perda *</label>
+        <select id="perda-motivo" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white">
+          <option value="PRECO_ACIMA_CONCORRENTE">Preço/kg acima da concorrência</option>
+          <option value="PRAZO_ENTREGA_FRETE">Prazo de entrega ou custo de frete</option>
+          <option value="CALIBRACAO_IMPRESSORA">Dificuldade de calibração na impressora</option>
+          <option value="PROJETO_ADIADO">Cliente adiou compra / sem orçamento</option>
+        </select>
+      </div>
+      <div>
+        <label class="block text-slate-400 mb-1">Concorrente Citado</label>
+        <input id="perda-concorrente" type="text" placeholder="Ex.: Makertech / Yller / Anycubic" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
+      </div>
+      <div>
+        <label class="block text-slate-400 mb-1">Preço/kg do Concorrente (R$)</label>
+        <input id="perda-preco" type="number" step="0.01" placeholder="Ex.: 129.00" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
+      </div>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="document.getElementById('modal-perda').classList.add('hidden')" class="px-4 py-2 bg-slate-800 rounded-lg">Cancelar</button>
+        <button onclick="confirmarOportunidadePerdida()" class="px-4 py-2 bg-red-600 hover:bg-red-500 text-white font-bold rounded-lg">Confirmar Perda</button>
+      </div>
+    </div>
+  </div>
+
   <div id="automation-toast" class="fixed bottom-5 right-5 z-50 hidden max-w-md bg-slate-900 border border-cyan-500/50 shadow-2xl rounded-xl p-4">
-    <p class="text-xs font-bold text-cyan-400 uppercase">PostgreSQL Neon Sincronizado</p>
+    <p class="text-xs font-bold text-cyan-400 uppercase">Automação & Auditoria Registrada</p>
     <p id="toast-msg" class="text-sm text-slate-200 mt-0.5"></p>
   </div>
 
@@ -159,15 +190,105 @@
       </div>
     </section>
 
-    <!-- 1. CAPTAÇÃO DE LEADS & CLIENTES (GRAVA EM ACCOUNTS + DEALS NO NEON) -->
+    <!-- 1. GESTOR COMERCIAL: KPIs + TRILHA DE AUDITORIA EM TEMPO REAL -->
+    <section id="view-dash-gestor" class="hidden space-y-6">
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Receita Faturada</p><h3 class="text-2xl font-bold text-white mt-1">R$ 248.900</h3></div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Forecast Ponderado</p><h3 class="text-2xl font-bold text-cyan-400 mt-1">R$ 312.500</h3></div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Posicionamento Mercado</p><h3 class="text-2xl font-bold text-emerald-400 mt-1">81,4 / 100</h3></div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Upsell & Cross-Sell</p><h3 class="text-2xl font-bold text-purple-400 mt-1">+27,8%</h3></div>
+      </div>
+
+      <!-- TRILHA DE AUDITORIA AUTOMÁTICA PARA INTERVENÇÃO DO GESTOR -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-bold text-white"><i class="fa-solid fa-shield-halved text-amber-400 mr-1.5"></i>Auditoria Comercial & Rastreabilidade de Ações</h3>
+            <p class="text-xs text-slate-400">Registro automático de qualificações (Lead → Prospect), fechamentos (Prospect → Cliente Base), perdas e faturamentos.</p>
+          </div>
+          <button onclick="carregarAuditoriaGestor()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs">
+            <i class="fa-solid fa-rotate mr-1"></i> Atualizar Logs
+          </button>
+        </div>
+        <div id="lista-logs-auditoria" class="space-y-2 max-h-72 overflow-y-auto text-xs"></div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><canvas id="chartReceitaCanal" height="180"></canvas></div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><canvas id="chartPosicionamento" height="180"></canvas></div>
+      </div>
+    </section>
+
+    <!-- 2. DASHBOARD VENDEDOR -->
+    <section id="view-dash-vendedor" class="hidden space-y-6">
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Meta Mensal</p><h3 class="text-2xl font-bold text-white mt-1">R$ 68.400 / 90k</h3></div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Comissão Projetada</p><h3 class="text-2xl font-bold text-emerald-400 mt-1">R$ 2.736</h3></div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Alertas Recompra (Base)</p><h3 class="text-2xl font-bold text-amber-400 mt-1">6 Clientes</h3></div>
+      </div>
+    </section>
+
+    <!-- 3. WHATSAPP INTEGRADO -->
+    <section id="view-whatsapp" class="hidden">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-3 min-h-[520px]">
+        <div class="border-r border-slate-800 p-4 space-y-2">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Carteira de Contatos</h3>
+            <button onclick="inicializarWhatsApp()" class="text-xs text-cyan-400"><i class="fa-solid fa-rotate"></i></button>
+          </div>
+          <div id="wa-lista-contatos" class="space-y-2 max-h-[450px] overflow-y-auto"></div>
+        </div>
+        <div class="md:col-span-2 flex flex-col justify-between bg-slate-950/60">
+          <div class="p-4 border-b border-slate-800 bg-slate-900 flex items-center justify-between">
+            <div>
+              <h4 id="wa-chat-nome" class="font-bold text-sm text-white">Selecione um contato</h4>
+              <p id="wa-chat-meta" class="text-[11px] text-cyan-400"></p>
+            </div>
+            <a id="wa-link-externo" href="#" target="_blank" class="hidden px-3 py-1.5 bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 rounded-lg text-xs font-semibold">
+              <i class="fa-brands fa-whatsapp mr-1"></i> Abrir WhatsApp Web
+            </a>
+          </div>
+          <div id="wa-mensagens-box" class="p-4 space-y-3 overflow-y-auto flex-1 max-h-80 text-xs"></div>
+          <div class="p-3 bg-slate-900 border-t border-slate-800 space-y-2">
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="usarPlaybookWA('Parâmetros de Cura', 'Olá! Segue a tabela de parâmetros calibrados Quantum 3D para sua impressora (cura ~2.1s e lavagem direto em água corrente).')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-cyan-300">+ Parâmetros Cura</button>
+              <button onclick="usarPlaybookWA('Registro ANVISA', 'Toda nossa linha biocompatível possui registro ANVISA vigente. Segue o laudo técnico.')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-emerald-300">+ Registro ANVISA</button>
+              <button onclick="usarPlaybookWA('Recompra Cliente Base', 'Olá! Seu estoque estimado está fechando o ciclo mensal. Já deixei preparado seu orçamento de reposição com condição de Cliente Base.')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-amber-300">+ Recompra Base</button>
+            </div>
+            <div class="flex gap-2">
+              <input id="wa-input-msg" type="text" onkeydown="if(event.key==='Enter') enviarMensagemWA()" placeholder="Digite sua mensagem..." class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white" />
+              <button onclick="enviarMensagemWA()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">Enviar</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. CLIENTES & LEADS (IDENTIFICA VENDEDOR + FLUXO NOVO vs BASE) -->
     <section id="view-clientes" class="hidden space-y-6">
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
         <div>
-          <h2 class="text-base font-bold text-white"><i class="fa-solid fa-magnet text-cyan-400 mr-1.5"></i>Captação de Lead / Cadastro de Cliente (B2B & B2C)</h2>
-          <p class="text-xs text-slate-400">Salva o cliente no PostgreSQL e abre automaticamente o card no Funil Kanban.</p>
+          <h2 class="text-base font-bold text-white"><i class="fa-solid fa-address-book text-cyan-400 mr-1.5"></i>Cadastro de Clientes & Leads (Com Vendedor Responsável)</h2>
+          <p class="text-xs text-slate-400">
+            <strong>Cliente Novo:</strong> Inicia em <em>Novo Lead</em> $\rightarrow$ <em>Qualificação Técnica (vira Prospect)</em> $\rightarrow$ <em>Amostra</em> $\rightarrow$ <em>Orçamento</em> $\rightarrow$ <em>Negociação</em> $\rightarrow$ <em>Venda Fechada (vira Cliente Base)</em>.<br/>
+            <strong>Cliente Base:</strong> Inicia direto em <em>Nova Oportunidade $\rightarrow$ Orçamento $\rightarrow$ Negociação $\rightarrow$ Venda Fechada</em>.
+          </p>
         </div>
 
         <form onsubmit="cadastrarCliente(event)" class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+          <div>
+            <label class="block text-slate-400 mb-1">Classificação Inicial *</label>
+            <select id="cli-classificacao" class="w-full bg-slate-950 border border-amber-500/50 text-amber-300 font-semibold rounded-lg px-3 py-2">
+              <option value="NOVO">Cliente Novo (Novo Lead)</option>
+              <option value="BASE">Cliente Base (Já comprou)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Vendedor Responsável *</label>
+            <select id="cli-vendedor" required class="w-full bg-slate-950 border border-cyan-500/40 text-white rounded-lg px-3 py-2">
+              <option value="">Carregando vendedores...</option>
+            </select>
+          </div>
           <div>
             <label class="block text-slate-400 mb-1">Segmento *</label>
             <select id="cli-tipo" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white">
@@ -177,7 +298,7 @@
           </div>
           <div>
             <label class="block text-slate-400 mb-1">Razão Social / Clínica *</label>
-            <input id="cli-empresa" required type="text" placeholder="Ex.: Lab Prótese Digital BH" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
+            <input id="cli-empresa" required type="text" placeholder="Ex.: Lab Prótese Savassi" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
           </div>
           <div>
             <label class="block text-slate-400 mb-1">Nome do Contato *</label>
@@ -192,37 +313,29 @@
             <input id="cli-whatsapp" required type="text" placeholder="(31) 99988-7766" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
           </div>
           <div>
-            <label class="block text-slate-400 mb-1">Cidade / UF</label>
-            <input id="cli-cidade" type="text" placeholder="Belo Horizonte / MG" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
-          </div>
-          <div>
-            <label class="block text-slate-400 mb-1">Impressora 3D</label>
-            <input id="cli-impressora" type="text" value="Phrozen Sonic Mighty 8K" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
-          </div>
-          <div>
             <label class="block text-slate-400 mb-1">Consumo Estimado (kg/mês)</label>
             <input id="cli-consumo" type="number" step="0.5" value="5" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
           </div>
           <div class="sm:col-span-4 flex justify-end">
             <button type="submit" class="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg transition">
-              <i class="fa-solid fa-bolt mr-1"></i> Salvar Cliente & Criar Oportunidade no Funil
+              <i class="fa-solid fa-plus mr-1"></i> Salvar Cadastro & Iniciar Fluxo Comercial
             </button>
           </div>
         </form>
 
         <div class="pt-4 border-t border-slate-800">
-          <h3 class="text-xs font-bold text-slate-300 mb-3">Clientes & Prospects no PostgreSQL</h3>
+          <h3 class="text-xs font-bold text-slate-300 mb-3">Base de Clientes & Prospects (Com Histórico de Vendedor)</h3>
           <div id="lista-clientes-db" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"></div>
         </div>
       </div>
     </section>
 
-    <!-- 2. FUNIL KANBAN REAL (TABELA DEALS + AUTOMATION_LOGS) -->
+    <!-- 5. FUNIL KANBAN (COM GANHO E OPORTUNIDADE PERDIDA) -->
     <section id="view-kanban" class="hidden space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-base font-bold text-white">Pipeline Comercial (Persistido em `deals` no Neon)</h2>
-          <p class="text-xs text-slate-400">Ao avançar para <strong>Fechado Ganho</strong>, o pedido é enviado automaticamente para a tabela `billing_orders` do Faturista.</p>
+          <h2 class="text-base font-bold text-white">Funil Comercial (Aquisição de Novos & Expansão de Base)</h2>
+          <p class="text-xs text-slate-400">Cada movimentação atualiza a classificação da conta (`LEAD` $\rightarrow$ `PROSPECT` $\rightarrow$ `CLIENTE BASE`) e registra auditoria.</p>
         </div>
         <button onclick="carregarDealsKanban()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs">
           <i class="fa-solid fa-rotate mr-1"></i> Atualizar Funil
@@ -231,18 +344,18 @@
       <div id="kanban-board" class="flex gap-4 overflow-x-auto pb-4"></div>
     </section>
 
-    <!-- 3. GERADOR DE BUDGET REAL (GRAVA EM `budgets` E ATUALIZA `deals`) -->
+    <!-- 6. ORÇAMENTO (BUDGETS) -->
     <section id="view-budget" class="hidden space-y-6">
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
             <div>
-              <h2 class="text-base font-bold text-white">Gerador de Budget (Persistido em `budgets`)</h2>
-              <p class="text-xs text-slate-400">Selecione a oportunidade do funil e os itens do catálogo.</p>
+              <h2 class="text-base font-bold text-white">Gerador de Orçamento (Budget Inteligente)</h2>
+              <p class="text-xs text-slate-400">Vincule à oportunidade para calcular itens e avançar para Negociação/Orçamento Enviado.</p>
             </div>
             <div class="flex items-center gap-2">
-              <select id="budget-deal-select" onchange="onSelectDealBudget()" class="bg-slate-950 border border-slate-700 text-white text-xs rounded-lg px-3 py-1.5 max-w-[230px]">
-                <option value="">Selecione um Deal...</option>
+              <select id="budget-deal-select" onchange="onSelectDealBudget()" class="bg-slate-950 border border-slate-700 text-white text-xs rounded-lg px-3 py-1.5 max-w-[240px]">
+                <option value="">Selecione uma Oportunidade...</option>
               </select>
               <select id="budget-tipo-cliente" onchange="renderBudgetItems()" class="bg-slate-950 border border-cyan-500/40 text-cyan-300 font-semibold text-xs rounded-lg px-3 py-1.5">
                 <option value="B2C">Tabela B2C</option>
@@ -253,20 +366,14 @@
 
           <div id="budget-catalogo-lista" class="space-y-2.5"></div>
 
-          <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <p class="text-xs text-slate-400">Peso Total: <strong id="budget-peso" class="text-white">0 kg</strong></p>
-              <p id="budget-frete-badge" class="text-xs text-emerald-400 mt-0.5"></p>
-            </div>
-            <div class="text-right">
-              <p class="text-xs text-slate-400">Subtotal Estimado</p>
-              <p id="budget-total" class="text-2xl font-bold text-white">R$ 0,00</p>
-            </div>
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 flex items-center justify-between">
+            <p class="text-xs text-slate-400">Peso Total: <strong id="budget-peso" class="text-white">0 kg</strong></p>
+            <p id="budget-total" class="text-2xl font-bold text-white">R$ 0,00</p>
           </div>
 
           <div class="flex justify-end">
             <button onclick="salvarBudgetNoBanco()" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition">
-              <i class="fa-solid fa-floppy-disk mr-1.5"></i> Salvar Budget no Banco & Avançar Deal
+              <i class="fa-solid fa-floppy-disk mr-1.5"></i> Gerar Orçamento & Avançar no Funil
             </button>
           </div>
         </div>
@@ -277,19 +384,19 @@
             <div id="painel-sugestoes-venda" class="space-y-2.5 text-xs"></div>
           </div>
           <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
-            <h3 class="text-sm font-bold text-white">Últimos Budgets Salvos</h3>
+            <h3 class="text-sm font-bold text-white">Últimos Orçamentos</h3>
             <div id="lista-budgets-salvos" class="space-y-2 text-xs max-h-56 overflow-y-auto"></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- 4. FILA DE FATURAMENTO REAL (`billing_orders` NO NEON) -->
+    <!-- 7. FATURAMENTO -->
     <section id="view-faturamento" class="hidden space-y-4">
       <div class="flex items-center justify-between">
         <div>
-          <h2 class="text-base font-bold text-white">Fila de Faturamento & Expedição (`billing_orders`)</h2>
-          <p id="fat-subtitulo" class="text-xs text-slate-400">Pedidos fechados no Kanban aguardando emissão de NF-e e código de rastreio.</p>
+          <h2 class="text-base font-bold text-white">Fila de Faturamento & Expedição</h2>
+          <p class="text-xs text-slate-400">Pedidos com status <strong>Fechado com Ganho</strong> aguardando emissão fiscal e despacho.</p>
         </div>
         <button onclick="carregarFilaFaturamento()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs">
           <i class="fa-solid fa-rotate mr-1"></i> Atualizar Fila
@@ -298,86 +405,6 @@
       <div id="lista-faturamento" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
     </section>
 
-    <!-- 5. DASHBOARD GESTOR -->
-    <section id="view-dash-gestor" class="hidden space-y-6">
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Receita Faturada</p><h3 class="text-2xl font-bold text-white mt-1">R$ 248.900</h3></div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Forecast Ponderado</p><h3 class="text-2xl font-bold text-cyan-400 mt-1">R$ 312.500</h3></div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Posicionamento Mercado</p><h3 class="text-2xl font-bold text-emerald-400 mt-1">81,4 / 100</h3></div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Upsell & Cross-Sell</p><h3 class="text-2xl font-bold text-purple-400 mt-1">+27,8%</h3></div>
-      </div>
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><canvas id="chartReceitaCanal" height="180"></canvas></div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><canvas id="chartPosicionamento" height="180"></canvas></div>
-      </div>
-    </section>
-
-    <!-- 6. DASHBOARD VENDEDOR -->
-    <section id="view-dash-vendedor" class="hidden space-y-6">
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Meta Mensal</p><h3 class="text-2xl font-bold text-white mt-1">R$ 68.400 / 90k</h3></div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Comissão Projetada</p><h3 class="text-2xl font-bold text-emerald-400 mt-1">R$ 2.736</h3></div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Alertas Recompra</p><h3 class="text-2xl font-bold text-amber-400 mt-1">6 Clientes</h3></div>
-      </div>
-    </section>
-
-
-    <!-- 7. CHAT WHATSAPP INTEGRADO (TABELA whatsapp_messages NO NEON) -->
-    <section id="view-whatsapp" class="hidden">
-      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-3 min-h-[540px]">
-        <!-- Lista de Clientes / Contatos do Banco -->
-        <div class="border-r border-slate-800 p-4 space-y-2">
-          <div class="flex items-center justify-between mb-2">
-            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Contatos & Leads (Neon)</h3>
-            <button onclick="inicializarWhatsApp()" class="text-xs text-cyan-400 hover:text-cyan-300"><i class="fa-solid fa-rotate"></i></button>
-          </div>
-          <div id="wa-lista-contatos" class="space-y-2 max-h-[460px] overflow-y-auto">
-            <p class="text-xs text-slate-500">Carregando contatos...</p>
-          </div>
-        </div>
-
-        <!-- Janela de Atendimento -->
-        <div class="md:col-span-2 flex flex-col justify-between bg-slate-950/60">
-          <div class="p-4 border-b border-slate-800 bg-slate-900 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 id="wa-chat-nome" class="font-bold text-sm text-white">Selecione um contato à esquerda</h4>
-              <p id="wa-chat-meta" class="text-[11px] text-cyan-400">Histórico persistido em whatsapp_messages</p>
-            </div>
-            <a id="wa-link-externo" href="#" target="_blank" class="hidden px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 rounded-lg text-xs font-semibold">
-              <i class="fa-brands fa-whatsapp mr-1"></i> Abrir no WhatsApp Web
-            </a>
-          </div>
-
-          <div id="wa-mensagens-box" class="p-4 space-y-3 overflow-y-auto flex-1 max-h-80 text-xs">
-            <p class="text-slate-500 text-center mt-10">Selecione um cliente/lead para visualizar ou iniciar o atendimento.</p>
-          </div>
-
-          <!-- Playbooks Técnicos de 1 Clique + Envio -->
-          <div class="p-3 bg-slate-900 border-t border-slate-800 space-y-2">
-            <div class="flex flex-wrap gap-1.5">
-              <button onclick="usarPlaybookWA('Parâmetros de Cura', 'Olá! Segue a tabela de parâmetros calibrados Quantum 3D para sua impressora (tempo de cura ~2.1s e lavagem direto em água corrente, sem álcool isopropílico).')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-cyan-300">
-                + Parâmetros de Cura
-              </button>
-              <button onclick="usarPlaybookWA('Certificado ANVISA', 'Toda a nossa linha biocompatível (Guia Cirúrgico e Provisórios) possui registro ANVISA vigente. Posso te encaminhar o laudo técnico agora?')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-emerald-300">
-                + Registro ANVISA
-              </button>
-              <button onclick="usarPlaybookWA('Oferta Upsell 5kg', 'Consegui liberar condição especial na Bombona de 5kg com economia de até 14% por quilo e frete grátis. Atualizo seu Budget?')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-purple-300">
-                + Oferta Upsell 5kg
-              </button>
-              <button onclick="usarPlaybookWA('Aviso NF-e e Rastreio', 'Seu pedido Quantum 3D foi faturado! Segue a NF-e emitida e o código de rastreio para acompanhamento da entrega.')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-amber-300">
-                + NF-e & Rastreio
-              </button>
-            </div>
-            <div class="flex gap-2">
-              <input id="wa-input-msg" type="text" onkeydown="if(event.key==='Enter') enviarMensagemWA()" placeholder="Digite a mensagem para registrar e enviar..." class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white" />
-              <button onclick="enviarMensagemWA()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">
-                <i class="fa-solid fa-paper-plane mr-1"></i> Enviar
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
   </main>
 
   <script>
@@ -404,7 +431,7 @@
       const t = document.getElementById('automation-toast');
       document.getElementById('toast-msg').innerText = msg;
       t.classList.remove('hidden');
-      setTimeout(() => t.classList.add('hidden'), 5000);
+      setTimeout(() => t.classList.add('hidden'), 5500);
     }
 
     function switchTab(tabId) {
@@ -417,11 +444,12 @@
       if (active) active.classList.add('bg-cyan-600', 'text-white');
 
       if (tabId === 'admin-cadastros') { carregarUsuariosAdmin(); carregarProdutosAdmin(); }
-      if (tabId === 'clientes') carregarClientes();
+      if (tabId === 'clientes') { carregarSelectVendedores(); carregarClientes(); }
       if (tabId === 'kanban') carregarDealsKanban();
       if (tabId === 'budget') inicializarTelaBudget();
       if (tabId === 'faturamento') carregarFilaFaturamento();
-      if (tabId === 'dash-gestor') renderChartsGestor();
+      if (tabId === 'whatsapp') inicializarWhatsApp();
+      if (tabId === 'dash-gestor') { renderChartsGestor(); carregarAuditoriaGestor(); }
     }
 
     // =========================================================================
@@ -452,8 +480,7 @@
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify(body)
       });
-      if (res.ok) { e.target.reset(); carregarUsuariosAdmin(); showToast(`Usuário "${body.nome}" salvo no Neon.`); }
-      else { const err = await res.json(); showToast(`Erro: ${err.detail}`); }
+      if (res.ok) { e.target.reset(); carregarUsuariosAdmin(); showToast(`Usuário "${body.nome}" cadastrado.`); }
     }
 
     let catalogoCache = [];
@@ -487,40 +514,71 @@
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify(body)
       });
-      if (res.ok) { e.target.reset(); carregarProdutosAdmin(); showToast(`Produto "${body.nome}" salvo no catálogo.`); }
-      else { const err = await res.json(); showToast(`Erro: ${err.detail}`); }
+      if (res.ok) { e.target.reset(); carregarProdutosAdmin(); showToast(`Produto "${body.nome}" salvo.`); }
     }
 
     // =========================================================================
-    // CLIENTES & CRIAÇÃO AUTOMÁTICA DE DEAL NO BANCO
+    // CLIENTES (VENDEDOR RESPONSÁVEL + NOVO LEAD vs CLIENTE BASE)
     // =========================================================================
+    async function carregarSelectVendedores() {
+      const res = await fetch('/api/users/vendedores', { headers: { 'Authorization': `Bearer ${token}` } });
+      const vends = await res.json();
+      const sel = document.getElementById('cli-vendedor');
+      sel.innerHTML = vends.map(v =>
+        `<option value="${v.id}" ${v.id === CURRENT_USER.id ? 'selected' : ''}>${v.nome} (${v.perfil.toUpperCase()})</option>`
+      ).join('');
+    }
+
     async function carregarClientes() {
       const res = await fetch('/api/accounts', { headers: { 'Authorization': `Bearer ${token}` } });
       const clientes = await res.json();
+      const badgeMap = {
+        'LEAD': { label: 'NOVO LEAD', cls: 'bg-slate-700 text-slate-200' },
+        'PROSPECT': { label: 'PROSPECT QUALIFICADO', cls: 'bg-amber-500/20 text-amber-300 border border-amber-500/40' },
+        'CLIENTE_ATIVO': { label: 'CLIENTE BASE (ATIVO)', cls: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' }
+      };
+
       document.getElementById('lista-clientes-db').innerHTML = clientes.length
-        ? clientes.map(c => `
-            <div class="p-3.5 bg-slate-950 border border-slate-800 rounded-xl space-y-1">
-              <div class="flex justify-between"><span class="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-bold text-[10px]">${c.tipo_cliente}</span><span class="text-slate-400 text-[11px]">${c.estagio_relacionamento}</span></div>
-              <p class="font-bold text-white text-sm">${c.empresa_clinica}</p>
-              <p class="text-slate-400">${c.nome_contato} • Doc: ${c.documento_cro_cnpj}</p>
-              <p class="text-emerald-400 text-[11px]">${c.whatsapp} • Consumo: ${c.consumo_estimado_kg_mes}kg/mês</p>
-            </div>
-          `).join('')
-        : '<p class="text-slate-400">Nenhum cliente cadastrado ainda. Preencha o formulário acima.</p>';
+        ? clientes.map(c => {
+            const b = badgeMap[c.estagio_relacionamento] || { label: c.estagio_relacionamento, cls: 'bg-slate-800 text-white' };
+            return `
+              <div class="p-4 bg-slate-950 border border-slate-800 rounded-xl space-y-2">
+                <div class="flex justify-between items-center gap-1">
+                  <span class="px-2 py-0.5 rounded font-bold text-[10px] ${b.cls}">${b.label}</span>
+                  <span class="text-cyan-400 font-bold text-[10px]">${c.tipo_cliente}</span>
+                </div>
+                <div>
+                  <p class="font-bold text-white text-sm">${c.empresa_clinica}</p>
+                  <p class="text-slate-400">${c.nome_contato} • Doc: ${c.documento_cro_cnpj}</p>
+                </div>
+                <div class="p-2 rounded bg-slate-900 border border-slate-800 text-[11px] space-y-0.5">
+                  <p class="text-slate-300"><i class="fa-solid fa-user-tie text-cyan-400 mr-1"></i>Vendedor: <strong>${c.vendedor_responsavel}</strong></p>
+                  <p class="text-slate-400">Consumo Histórico: <strong class="text-white">${c.consumo_estimado_kg_mes} kg/mês</strong> • Pedidos: <strong class="text-emerald-400">${c.total_pedidos_historico}</strong></p>
+                </div>
+                <div class="flex justify-between items-center pt-1">
+                  <button onclick="abrirChatDoDeal('${c.id}')" class="text-emerald-400 hover:underline text-[11px]"><i class="fa-brands fa-whatsapp mr-1"></i>${c.whatsapp}</button>
+                  ${c.estagio_relacionamento === 'CLIENTE_ATIVO' ? `
+                    <button onclick="criarNovaOportunidadeBase('${c.id}', '${c.empresa_clinica}')" class="px-2.5 py-1 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded text-[10px]">
+                      + Nova Oportunidade (Base)
+                    </button>
+                  ` : '<span class="text-[10px] text-slate-500">Em qualificação no Funil</span>'}
+                </div>
+              </div>
+            `;
+          }).join('')
+        : '<p class="text-slate-400">Nenhum cliente cadastrado ainda.</p>';
     }
 
     async function cadastrarCliente(e) {
       e.preventDefault();
-      const cidUf = document.getElementById('cli-cidade').value.split('/');
       const body = {
+        classificacao_inicial: document.getElementById('cli-classificacao').value,
+        owner_id: document.getElementById('cli-vendedor').value,
         tipo_cliente: document.getElementById('cli-tipo').value,
         empresa_clinica: document.getElementById('cli-empresa').value,
         nome_contato: document.getElementById('cli-contato').value,
         documento_cro_cnpj: document.getElementById('cli-doc').value,
         whatsapp: document.getElementById('cli-whatsapp').value,
-        cidade: (cidUf[0] || '').trim(),
-        uf: (cidUf[1] || 'MG').trim().slice(0, 2),
-        impressora_3d: document.getElementById('cli-impressora').value,
         consumo_estimado_kg_mes: Number(document.getElementById('cli-consumo').value) || 2
       };
       const res = await fetch('/api/accounts', {
@@ -528,26 +586,43 @@
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify(body)
       });
+      const data = await res.json();
       if (res.ok) {
         e.target.reset();
+        carregarSelectVendedores();
         carregarClientes();
-        showToast(`Cliente "${body.empresa_clinica}" salvo e card criado no Funil Kanban!`);
+        const fluxoMsg = body.classificacao_inicial === 'BASE'
+          ? `Cliente Base cadastrado com ${data.vendedor_responsavel} e Nova Oportunidade aberta direto em Orçamento!`
+          : `Novo Lead cadastrado com ${data.vendedor_responsavel} na etapa Novo Lead!`;
+        showToast(fluxoMsg);
       } else {
-        const err = await res.json();
-        showToast(`Erro: ${err.detail}`);
+        showToast(`Erro: ${data.detail}`);
+      }
+    }
+
+    async function criarNovaOportunidadeBase(accountId, empresa) {
+      const res = await fetch(`/api/accounts/${accountId}/nova-oportunidade-base`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ account_id: accountId })
+      });
+      if (res.ok) {
+        showToast(`Nova oportunidade de Cliente Base aberta para "${empresa}" direto na etapa de Orçamento!`);
+        switchTab('kanban');
       }
     }
 
     // =========================================================================
-    // FUNIL KANBAN REAL (DEALS NO POSTGRESQL)
+    // FUNIL KANBAN (NOVO LEAD -> PROSPECT -> CLIENTE BASE + PERDA)
     // =========================================================================
     const ETAPAS = [
       { id: 'NOVO_LEAD', nome: '1. Novo Lead', cor: 'border-slate-600' },
-      { id: 'QUALIFICACAO_TECNICA', nome: '2. Qualif. Técnica', cor: 'border-cyan-500' },
-      { id: 'AMOSTRA_CALIBRACAO', nome: '3. Amostra / Teste', cor: 'border-indigo-500' },
-      { id: 'BUDGET_ENVIADO', nome: '4. Budget Enviado', cor: 'border-amber-500' },
+      { id: 'QUALIFICACAO_TECNICA', nome: '2. Qualif. Técnica (Prospect)', cor: 'border-cyan-500' },
+      { id: 'AMOSTRA_CALIBRACAO', nome: '3. Amostras & Testes', cor: 'border-indigo-500' },
+      { id: 'BUDGET_ENVIADO', nome: '4. Orçamento', cor: 'border-amber-500' },
       { id: 'NEGOCIACAO', nome: '5. Negociação', cor: 'border-purple-500' },
-      { id: 'FECHADO_GANHO', nome: '6. Fechado Ganho', cor: 'border-emerald-500' }
+      { id: 'FECHADO_GANHO', nome: '6. Venda Fechada (Base)', cor: 'border-emerald-500' },
+      { id: 'FECHADO_PERDIDO', nome: '7. Oportunidade Perdida', cor: 'border-red-500' }
     ];
     let dealsCache = [];
 
@@ -558,30 +633,44 @@
 
       board.innerHTML = ETAPAS.map((etapa, idxEtapa) => {
         const cards = dealsCache.filter(d => d.etapa === etapa.id);
-        const proxEtapa = ETAPAS[idxEtapa + 1];
+        const proxEtapa = idxEtapa < 5 ? ETAPAS[idxEtapa + 1] : null;
         return `
           <div class="kanban-col bg-slate-900 border-t-2 ${etapa.cor} border-x border-b border-slate-800 rounded-xl p-3 space-y-2.5 shrink-0">
             <div class="flex justify-between text-xs font-bold text-white">
               <span>${etapa.nome} (${cards.length})</span>
             </div>
-            ${cards.length ? cards.map(c => `
-              <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl space-y-1.5 text-xs">
-                <div class="flex justify-between">
-                  <span class="text-cyan-400 font-bold">${c.tipo_cliente}</span>
-                  <span class="text-[10px] text-slate-500">${c.vendedor_nome.split(' ')[0]}</span>
+            ${cards.length ? cards.map(c => {
+              const isFinal = ['FECHADO_GANHO', 'FECHADO_PERDIDO'].includes(c.etapa);
+              const badgeConta = c.estagio_relacionamento === 'CLIENTE_ATIVO'
+                ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold">BASE</span>'
+                : (c.estagio_relacionamento === 'PROSPECT'
+                  ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-bold">PROSPECT</span>'
+                  : '<span class="px-1.5 py-0.5 rounded bg-slate-700 text-slate-300 text-[9px] font-bold">LEAD</span>');
+
+              return `
+                <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl space-y-1.5 text-xs">
+                  <div class="flex justify-between items-center gap-1">
+                    ${badgeConta}
+                    <span class="text-[10px] text-slate-400 truncate"><i class="fa-solid fa-user-tie mr-0.5"></i>${c.vendedor_nome.split(' ')[0]}</span>
+                  </div>
+                  <p class="font-bold text-white">${c.empresa_clinica}</p>
+                  <p class="text-[11px] text-slate-400">${c.nome_contato} • ${c.tipo_cliente}</p>
+                  ${c.motivo_perda ? `<p class="text-[10px] text-red-400 bg-red-950/50 p-1.5 rounded">Perda: ${c.motivo_perda}</p>` : ''}
+                  <div class="flex justify-between items-center pt-1.5 border-t border-slate-900 gap-1">
+                    <span class="font-bold text-emerald-400">R$ ${Number(c.valor_estimado).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                    <div class="flex items-center gap-1">
+                      <button onclick="abrirChatDoDeal('${c.account_id}')" title="WhatsApp" class="px-1.5 py-1 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white rounded text-[10px]"><i class="fa-brands fa-whatsapp"></i></button>
+                      ${!isFinal ? `
+                        <button onclick="abrirModalPerda('${c.id}', '${c.empresa_clinica}')" title="Marcar Oportunidade Perdida" class="px-1.5 py-1 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white rounded text-[10px]"><i class="fa-solid fa-xmark"></i></button>
+                        <button onclick="moverEtapaDeal('${c.id}', '${proxEtapa.id}', '${c.empresa_clinica}')" class="px-2 py-1 bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white rounded text-[10px] font-semibold transition">
+                          ${proxEtapa.id === 'FECHADO_GANHO' ? 'Fechar Ganho ✓' : 'Avançar →'}
+                        </button>
+                      ` : ''}
+                    </div>
+                  </div>
                 </div>
-                <p class="font-bold text-white">${c.empresa_clinica}</p>
-                <p class="text-[11px] text-slate-400">${c.nome_contato}</p>
-                <div class="flex justify-between items-center pt-1.5 border-t border-slate-900">
-                  <span class="font-bold text-emerald-400">R$ ${Number(c.valor_estimado).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
-                  ${proxEtapa ? `
-                    <button onclick="moverEtapaDeal('${c.id}', '${proxEtapa.id}', '${c.empresa_clinica}')" class="px-2 py-1 bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white rounded text-[10px] font-semibold transition">
-                      ${proxEtapa.id === 'FECHADO_GANHO' ? 'Fechar & Faturar ✓' : 'Avançar →'}
-                    </button>
-                  ` : '<span class="text-[10px] text-emerald-400 font-bold">Faturamento Gerado</span>'}
-                </div>
-              </div>
-            `).join('') : '<p class="text-[11px] text-slate-600 py-2">Nenhum card</p>'}
+              `;
+            }).join('') : '<p class="text-[11px] text-slate-600 py-2">Nenhum card</p>'}
           </div>
         `;
       }).join('');
@@ -591,20 +680,70 @@
       const res = await fetch(`/api/deals/${dealId}/etapa`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-        body: JSON.stringify({ etapa: novaEtapa, evento_gatilho: `Avanço para ${novaEtapa}` })
+        body: JSON.stringify({ etapa: novaEtapa })
       });
       if (res.ok) {
         await carregarDealsKanban();
-        if (novaEtapa === 'FECHADO_GANHO') {
-          showToast(`Venda de "${empresa}" fechada e gravada na Fila de Faturamento (billing_orders)!`);
+        if (novaEtapa === 'QUALIFICACAO_TECNICA') {
+          showToast(`"${empresa}" qualificado: classificação evoluída automaticamente de NOVO LEAD para PROSPECT!`);
+        } else if (novaEtapa === 'FECHADO_GANHO') {
+          showToast(`Venda Fechada! "${empresa}" agora é CLIENTE BASE (Ativo) e o pedido foi enviado ao Faturamento!`);
         } else {
-          showToast(`Card "${empresa}" atualizado para ${novaEtapa} no Neon.`);
+          showToast(`Oportunidade "${empresa}" movida para ${novaEtapa} e registrada na auditoria.`);
         }
       }
     }
 
+    function abrirModalPerda(dealId, empresa) {
+      document.getElementById('perda-deal-id').value = dealId;
+      document.getElementById('perda-empresa').value = empresa;
+      document.getElementById('modal-perda').classList.remove('hidden');
+    }
+
+    async function confirmarOportunidadePerdida() {
+      const dealId = document.getElementById('perda-deal-id').value;
+      const empresa = document.getElementById('perda-empresa').value;
+      const motivo = document.getElementById('perda-motivo').value;
+      const conc = document.getElementById('perda-concorrente').value;
+      const preco = Number(document.getElementById('perda-preco').value) || null;
+
+      const res = await fetch(`/api/deals/${dealId}/etapa`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({
+          etapa: 'FECHADO_PERDIDO',
+          motivo_perda: motivo,
+          concorrente_citado: conc,
+          preco_concorrente_kg: preco
+        })
+      });
+      if (res.ok) {
+        document.getElementById('modal-perda').classList.add('hidden');
+        await carregarDealsKanban();
+        showToast(`Oportunidade de "${empresa}" encerrada como Perdida e registrada para análise do Gestor.`);
+      }
+    }
+
     // =========================================================================
-    // GERADOR DE BUDGET REAL (PERSISTÊNCIA EM `budgets`)
+    // AUDITORIA DO GESTOR COMERCIAL
+    // =========================================================================
+    async function carregarAuditoriaGestor() {
+      const res = await fetch('/api/auditoria/logs', { headers: { 'Authorization': `Bearer ${token}` } });
+      const logs = await res.json();
+      const box = document.getElementById('lista-logs-auditoria');
+      box.innerHTML = logs.length ? logs.map(l => `
+        <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <p class="text-slate-200 font-medium">${l.evento_gatilho}</p>
+            <p class="text-[11px] text-slate-400">Cliente: <strong class="text-white">${l.empresa_clinica}</strong> (${l.estagio_relacionamento}) • Vendedor: <strong class="text-cyan-400">${l.vendedor_responsavel}</strong></p>
+          </div>
+          <span class="text-[11px] text-slate-500 shrink-0 font-mono">${l.data_hora}</span>
+        </div>
+      `).join('') : '<p class="text-slate-500">Nenhuma movimentação registrada ainda.</p>';
+    }
+
+    // =========================================================================
+    // ORÇAMENTO, FATURAMENTO & WHATSAPP
     // =========================================================================
     let budgetQuantidades = {};
 
@@ -614,9 +753,9 @@
       dealsCache = await resDeals.json();
 
       const sel = document.getElementById('budget-deal-select');
-      sel.innerHTML = '<option value="">Selecione um Deal do Funil...</option>' +
-        dealsCache.filter(d => d.etapa !== 'FECHADO_GANHO').map(d =>
-          `<option value="${d.id}" data-tipo="${d.tipo_cliente}">${d.empresa_clinica} (${d.tipo_cliente})</option>`
+      sel.innerHTML = '<option value="">Selecione uma Oportunidade...</option>' +
+        dealsCache.filter(d => !['FECHADO_GANHO', 'FECHADO_PERDIDO'].includes(d.etapa)).map(d =>
+          `<option value="${d.id}" data-tipo="${d.tipo_cliente}">${d.empresa_clinica} (${d.tipo_cliente} • ${d.vendedor_nome.split(' ')[0]})</option>`
         ).join('');
 
       catalogoCache.forEach((p, idx) => {
@@ -647,21 +786,14 @@
         total += unit * qtd;
         peso += Number(p.peso_liquido_kg) * qtd;
 
-        if (qtd >= 3 && p.upsell_sku) {
-          sugestoes.push(`<strong>UPSELL:</strong> Cliente cotando ${qtd}un de ${p.nome}. Sugira migração para <strong>${p.upsell_sku}</strong> com ganho de margem.`);
-        }
+        if (qtd >= 3 && p.upsell_sku) sugestoes.push(`<strong>UPSELL:</strong> Sugira migração para <strong>${p.upsell_sku}</strong>.`);
         if (qtd > 0 && Array.isArray(p.cross_sell_skus)) {
-          p.cross_sell_skus.forEach(cs => {
-            if (!budgetQuantidades[cs]) sugestoes.push(`<strong>CROSS-SELL:</strong> Adicione o SKU <strong>${cs}</strong> para complementar ${p.nome}.`);
-          });
+          p.cross_sell_skus.forEach(cs => { if (!budgetQuantidades[cs]) sugestoes.push(`<strong>CROSS-SELL:</strong> Adicione <strong>${cs}</strong>.`); });
         }
 
         return `
           <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between text-xs">
-            <div>
-              <p class="font-bold text-white">${p.nome} <span class="text-slate-500">(${p.sku})</span></p>
-              <p class="text-[11px] text-slate-400">Tabela ${tipo}: <strong class="text-cyan-400">R$ ${unit.toFixed(2)}</strong> • ${p.peso_liquido_kg}kg</p>
-            </div>
+            <div><p class="font-bold text-white">${p.nome}</p><p class="text-[11px] text-slate-400">Tabela ${tipo}: R$ ${unit.toFixed(2)}</p></div>
             <div class="flex items-center gap-2">
               <button onclick="budgetQuantidades['${p.sku}']=Math.max(0,(budgetQuantidades['${p.sku}']||0)-1);renderBudgetItems()" class="w-7 h-7 rounded bg-slate-800 font-bold">-</button>
               <span class="w-6 text-center font-bold">${qtd}</span>
@@ -675,19 +807,14 @@
       document.getElementById('budget-total').innerText = 'R$ ' + total.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
       document.getElementById('painel-sugestoes-venda').innerHTML = sugestoes.length
         ? sugestoes.map(s => `<div class="p-3 rounded-xl bg-purple-500/10 border border-purple-500/30 text-purple-200">${s}</div>`).join('')
-        : '<p class="text-slate-400">Ajuste as quantidades para ativar recomendações.</p>';
+        : '<p class="text-slate-400">Ajuste quantidades para ver sugestões.</p>';
     }
 
     async function salvarBudgetNoBanco() {
       const dealId = document.getElementById('budget-deal-select').value;
-      if (!dealId) {
-        showToast('Selecione um Deal do funil no menu superior antes de salvar o Budget.');
-        return;
-      }
+      if (!dealId) { showToast('Selecione uma oportunidade antes de gerar o orçamento.'); return; }
       const tipo = document.getElementById('budget-tipo-cliente').value;
-      const itens = Object.entries(budgetQuantidades)
-        .filter(([_, qtd]) => qtd > 0)
-        .map(([sku, quantidade]) => ({ sku, quantidade }));
+      const itens = Object.entries(budgetQuantidades).filter(([_, q]) => q > 0).map(([sku, quantidade]) => ({ sku, quantidade }));
 
       const res = await fetch('/api/budgets', {
         method: 'POST',
@@ -696,41 +823,32 @@
       });
       const data = await res.json();
       if (res.ok) {
-        showToast(`Budget ${data.budget.codigo_budget} salvo no Neon (R$ ${Number(data.valor_final).toFixed(2)}) e Deal movido para BUDGET_ENVIADO!`);
+        showToast(`Orçamento ${data.budget.codigo_budget} gravado (R$ ${Number(data.valor_final).toFixed(2)})!`);
         carregarBudgetsSalvos();
-      } else {
-        showToast(`Erro: ${data.detail}`);
       }
     }
 
     async function carregarBudgetsSalvos() {
       const res = await fetch('/api/budgets', { headers: { 'Authorization': `Bearer ${token}` } });
       const list = await res.json();
-      document.getElementById('lista-budgets-salvos').innerHTML = list.length
-        ? list.map(b => `
-            <div class="p-2.5 bg-slate-950 border border-slate-800 rounded-lg">
-              <div class="flex justify-between font-bold text-cyan-400"><span>${b.codigo_budget}</span><span>R$ ${Number(b.valor_total).toFixed(2)}</span></div>
-              <p class="text-white font-semibold">${b.empresa_clinica}</p>
-              <p class="text-[10px] text-slate-400">Status: ${b.status}</p>
-            </div>
-          `).join('')
-        : '<p class="text-slate-500">Nenhum budget gravado ainda.</p>';
+      document.getElementById('lista-budgets-salvos').innerHTML = list.map(b => `
+        <div class="p-2.5 bg-slate-950 border border-slate-800 rounded-lg">
+          <div class="flex justify-between font-bold text-cyan-400"><span>${b.codigo_budget}</span><span>R$ ${Number(b.valor_total).toFixed(2)}</span></div>
+          <p class="text-white">${b.empresa_clinica}</p>
+        </div>
+      `).join('');
     }
 
-    // =========================================================================
-    // FILA DE FATURAMENTO REAL (`billing_orders`)
-    // =========================================================================
     async function carregarFilaFaturamento() {
       const container = document.getElementById('lista-faturamento');
       const podeEditar = ['admin', 'faturista', 'gestor'].includes(CURRENT_USER.perfil);
-
       const res = await fetch('/api/faturamento/fila', { headers: { 'Authorization': `Bearer ${token}` } });
       const fila = await res.json();
 
       container.innerHTML = fila.length ? fila.map(item => `
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 text-xs">
           <div class="flex items-center justify-between">
-            <span class="font-bold text-cyan-400">${item.tipo} • ${item.codigo_budget || 'Pedido Direto'}</span>
+            <span class="font-bold text-cyan-400">${item.tipo} • ${item.codigo_budget || 'Venda Direta'}</span>
             <span class="px-2.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold text-[10px]">${item.status_faturamento}</span>
           </div>
           <div>
@@ -746,28 +864,78 @@
               <input id="nfe-${item.id}" type="text" placeholder="Nº NF-e" value="${item.numero_nfe || ''}" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
               <input id="rast-${item.id}" type="text" placeholder="Cód. Rastreio" value="${item.codigo_rastreio || ''}" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
               <button onclick="emitirNFePedido('${item.id}', '${item.empresa}')" class="col-span-2 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg transition">
-                <i class="fa-solid fa-check-double mr-1"></i> Gravar NF-e & Rastreio no Banco
+                Confirmar NF-e & Rastreio
               </button>
             </div>
           ` : ''}
         </div>
-      `).join('') : '<p class="text-slate-400 text-xs">Nenhum pedido aguardando faturamento. Feche um Deal no Funil Kanban para gerar automaticamente.</p>';
+      `).join('') : '<p class="text-slate-400 text-xs">Nenhum pedido aguardando faturamento.</p>';
     }
 
     async function emitirNFePedido(orderId, empresa) {
-      const nfe = document.getElementById(`nfe-${orderId}`).value || '000.015.001';
-      const rastreio = document.getElementById(`rast-${orderId}`).value || 'BR991204999MG';
-
+      const nfe = document.getElementById(`nfe-${orderId}`).value || '000.015.010';
+      const rastreio = document.getElementById(`rast-${orderId}`).value || 'BR991205000MG';
       const res = await fetch(`/api/faturamento/${orderId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({ status_faturamento: 'DESPACHADO_LOGISTICA', numero_nfe: nfe, codigo_rastreio: rastreio })
       });
-      if (res.ok) {
-        carregarFilaFaturamento();
-        showToast(`NF-e ${nfe} e rastreio ${rastreio} gravados no Neon para ${empresa}!`);
-      }
+      if (res.ok) { carregarFilaFaturamento(); showToast(`NF-e ${nfe} registrada para ${empresa}!`); }
     }
+
+    // WHATSAPP
+    let waContatosCache = [], waContatoAtual = null, waTemplateAtual = null;
+    async function inicializarWhatsApp(accountIdPre = null) {
+      const res = await fetch('/api/accounts', { headers: { 'Authorization': `Bearer ${token}` } });
+      waContatosCache = await res.json();
+      const listaEl = document.getElementById('wa-lista-contatos');
+      if (!waContatosCache.length) { listaEl.innerHTML = '<p class="text-xs text-slate-400">Nenhum contato.</p>'; return; }
+      listaEl.innerHTML = waContatosCache.map(c => `
+        <div onclick="selecionarContatoWA('${c.id}')" id="wa-item-${c.id}" class="wa-contact-card p-3 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 cursor-pointer">
+          <div class="flex justify-between"><p class="font-bold text-xs text-white truncate">${c.empresa_clinica}</p><span class="text-[10px] text-cyan-300">${c.tipo_cliente}</span></div>
+          <p class="text-[11px] text-slate-400">${c.nome_contato} • Resp: ${c.vendedor_responsavel.split(' ')[0]}</p>
+        </div>
+      `).join('');
+      const targetId = accountIdPre || (waContatoAtual ? waContatoAtual.id : waContatosCache[0].id);
+      if (targetId) selecionarContatoWA(targetId);
+    }
+
+    async function selecionarContatoWA(accountId) {
+      waContatoAtual = waContatosCache.find(c => c.id === accountId);
+      if (!waContatoAtual) return;
+      document.getElementById('wa-chat-nome').innerText = `${waContatoAtual.empresa_clinica} (${waContatoAtual.nome_contato})`;
+      document.getElementById('wa-chat-meta').innerText = `Vendedor: ${waContatoAtual.vendedor_responsavel} • Classificação: ${waContatoAtual.estagio_relacionamento}`;
+      const foneDigits = (waContatoAtual.whatsapp || '').replace(/\D/g, '');
+      const linkWa = document.getElementById('wa-link-externo');
+      if (foneDigits) { linkWa.href = `https://wa.me/55${foneDigits}`; linkWa.classList.remove('hidden'); }
+
+      const res = await fetch(`/api/whatsapp/${accountId}`, { headers: { 'Authorization': `Bearer ${token}` } });
+      const msgs = await res.json();
+      const box = document.getElementById('wa-mensagens-box');
+      box.innerHTML = msgs.length ? msgs.map(m => `
+        <div class="flex ${m.direcao === 'OUTBOUND' ? 'justify-end' : 'justify-start'}">
+          <div class="max-w-md p-3 rounded-2xl ${m.direcao === 'OUTBOUND' ? 'bg-emerald-700/40 text-white' : 'bg-slate-800 text-slate-200'}">
+            <p>${m.conteudo}</p><p class="text-[10px] text-slate-400 text-right mt-1">${m.hora || ''}</p>
+          </div>
+        </div>
+      `).join('') : '<p class="text-slate-500 text-center mt-8">Inicie a conversa abaixo.</p>';
+    }
+
+    function usarPlaybookWA(tpl, txt) { waTemplateAtual = tpl; const i = document.getElementById('wa-input-msg'); i.value = txt; i.focus(); }
+
+    async function enviarMensagemWA() {
+      if (!waContatoAtual) return;
+      const inp = document.getElementById('wa-input-msg');
+      if (!inp.value.trim()) return;
+      const res = await fetch('/api/whatsapp/enviar', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify({ account_id: waContatoAtual.id, conteudo: inp.value, template_utilizado: waTemplateAtual })
+      });
+      if (res.ok) { inp.value = ''; waTemplateAtual = null; selecionarContatoWA(waContatoAtual.id); }
+    }
+
+    function abrirChatDoDeal(accountId) { switchTab('whatsapp'); inicializarWhatsApp(accountId); }
 
     let chartsOk = false;
     function renderChartsGestor() {
@@ -788,7 +956,7 @@
       'vendedor': 'dash-vendedor',
       'faturista': 'faturamento'
     };
-    switchTab(homePorPerfil[CURRENT_USER.perfil] || 'clientes');
+    switchTab(homePorPerfil[CURRENT_USER.perfil] || 'dash-vendedor');
   </script>
 </body>
 </html>
