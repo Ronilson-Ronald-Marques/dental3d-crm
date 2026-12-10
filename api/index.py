@@ -160,10 +160,26 @@ def ensure_schema_evolutions(conn):
         conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS recebedor_nome VARCHAR(120);")
         conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS entregue_no_prazo BOOLEAN DEFAULT TRUE;")
         conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS observacao_logistica TEXT;")
-        # Garante usuário padrão de Logística no tenant caso ainda não exista
-        t_rows = conn.run("SELECT id::text FROM tenants LIMIT 1;")
-        if t_rows:
-            tid = t_rows[0][0]
+        # Remove constraint CHECK antiga de users.perfil (se existir) para liberar o perfil 'logistica'
+        conn.run("""
+            DO $$
+            DECLARE r RECORD;
+            BEGIN
+                FOR r IN (
+                    SELECT conname
+                    FROM pg_constraint
+                    WHERE conrelid = 'users'::regclass AND contype = 'c'
+                ) LOOP
+                    EXECUTE 'ALTER TABLE users DROP CONSTRAINT IF EXISTS ' || quote_ident(r.conname);
+                END LOOP;
+            END $$;
+        """)
+        conn.run("ALTER TABLE users ADD CONSTRAINT users_perfil_check CHECK (perfil IN ('admin', 'gestor', 'vendedor', 'faturista', 'logistica'));")
+
+        # Garante usuário padrão de Logística em todos os tenants ativos
+        t_rows = conn.run("SELECT id::text FROM tenants;")
+        for trow in t_rows:
+            tid = trow[0]
             conn.run("""
                 INSERT INTO users (tenant_id, nome, email, senha_hash, perfil, meta_mensal, comissao_percent, ativo)
                 SELECT :tid, 'Lucas Mendes (Logística)', 'logistica@quantum3d.com.br', '123', 'logistica', 0, 0, TRUE
