@@ -153,7 +153,17 @@ def resolve_valid_user_id(conn, tenant_id: str, candidate_id: Optional[str]) -> 
         raise HTTPException(status_code=400, detail="Nenhum usuário ativo encontrado no tenant.")
     return res[0][0]
 
+_auditoria_schema_checked = False
+
 def registrar_auditoria(conn, tenant_id: str, deal_id: str, evento: str, etapa_ant: Optional[str], etapa_nova: str):
+    global _auditoria_schema_checked
+    if not _auditoria_schema_checked:
+        try:
+            conn.run("ALTER TABLE automation_logs ALTER COLUMN evento_gatilho TYPE TEXT;")
+        except Exception:
+            pass
+        _auditoria_schema_checked = True
+
     conn.run("""
         INSERT INTO automation_logs (tenant_id, deal_id, evento_gatilho, etapa_anterior, etapa_nova)
         VALUES (:tid, :did, :ev, :ant, :nova);
