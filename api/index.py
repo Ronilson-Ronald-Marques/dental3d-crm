@@ -9,7 +9,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import jwt, JWTError
 from pydantic import BaseModel
 
-app = FastAPI(title="Dental3D CRM API - Production Neon", version="3.2.0")
+app = FastAPI(title="Dental3D CRM API - Hierarquia & Governanca", version="4.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -134,6 +134,27 @@ def rows_to_dicts(conn, rows):
     cols = [c["name"] for c in conn.columns]
     return [dict(zip(cols, r)) for r in rows]
 
+_schema_evolutions_checked = False
+
+def ensure_schema_evolutions(conn):
+    global _schema_evolutions_checked
+    if _schema_evolutions_checked:
+        return
+    try:
+        # 1. Número único sequencial por oportunidade
+        conn.run("CREATE SEQUENCE IF NOT EXISTS seq_oportunidade_numero START WITH 1001 INCREMENT BY 1;")
+        conn.run("ALTER TABLE deals ADD COLUMN IF NOT EXISTS numero_oportunidade BIGINT;")
+        conn.run("ALTER TABLE deals ALTER COLUMN numero_oportunidade SET DEFAULT nextval('seq_oportunidade_numero');")
+        conn.run("UPDATE deals SET numero_oportunidade = nextval('seq_oportunidade_numero') WHERE numero_oportunidade IS NULL;")
+        conn.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_deals_numero_oportunidade ON deals(numero_oportunidade);")
+        # 2. Subordinação de Vendedor -> Gestor Comercial na tabela users
+        conn.run("ALTER TABLE users ADD COLUMN IF NOT EXISTS gestor_id UUID REFERENCES users(id) ON DELETE SET NULL;")
+        # 3. Ampliação da coluna de auditoria
+        conn.run("ALTER TABLE automation_logs ALTER COLUMN evento_gatilho TYPE TEXT;")
+    except Exception:
+        pass
+    _schema_evolutions_checked = True
+
 def resolve_valid_user_id(conn, tenant_id: str, candidate_id: Optional[str]) -> str:
     if candidate_id:
         try:
@@ -148,33 +169,8 @@ def resolve_valid_user_id(conn, tenant_id: str, candidate_id: Optional[str]) -> 
         raise HTTPException(status_code=400, detail="Nenhum usuário ativo encontrado no tenant.")
     return res[0][0]
 
-_deals_seq_checked = False
-
-def ensure_deals_numero_unico(conn):
-    global _deals_seq_checked
-    if _deals_seq_checked:
-        return
-    try:
-        conn.run("CREATE SEQUENCE IF NOT EXISTS seq_oportunidade_numero START WITH 1001 INCREMENT BY 1;")
-        conn.run("ALTER TABLE deals ADD COLUMN IF NOT EXISTS numero_oportunidade BIGINT;")
-        conn.run("ALTER TABLE deals ALTER COLUMN numero_oportunidade SET DEFAULT nextval('seq_oportunidade_numero');")
-        conn.run("UPDATE deals SET numero_oportunidade = nextval('seq_oportunidade_numero') WHERE numero_oportunidade IS NULL;")
-        conn.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_deals_numero_oportunidade ON deals(numero_oportunidade);")
-    except Exception:
-        pass
-    _deals_seq_checked = True
-
-_auditoria_schema_checked = False
-
 def registrar_auditoria(conn, tenant_id: str, deal_id: str, evento: str, etapa_ant: Optional[str], etapa_nova: str):
-    global _auditoria_schema_checked
-    if not _auditoria_schema_checked:
-        try:
-            conn.run("ALTER TABLE automation_logs ALTER COLUMN evento_gatilho TYPE TEXT;")
-        except Exception:
-            pass
-        _auditoria_schema_checked = True
-
+    ensure_schema_evolutions(conn)
     conn.run("""
         INSERT INTO automation_logs (tenant_id, deal_id, evento_gatilho, etapa_anterior, etapa_nova)
         VALUES (:tid, :did, :ev, :ant, :nova);
@@ -194,6 +190,17 @@ class UserCreateRequest(BaseModel):
     perfil: str
     meta_mensal: float = 0.0
     comissao_percent: float = 3.0
+    gestor_id: Optional[str] = None
+
+class UserUpdateRequest(BaseModel):
+    nome: str
+    email: str
+    perfil: str
+    meta_mensal: float = 0.0
+    comissao_percent: float = 3.0
+    ativo: bool = True
+    gestor_id: Optional[str] = None
+    nova_senha: Optional[str] = None
 
 class ProductCreateRequest(BaseModel):
     sku: str
@@ -206,6 +213,16 @@ class ProductCreateRequest(BaseModel):
     registro_anvisa: Optional[str] = None
     upsell_sku: Optional[str] = None
     cross_sell_skus: List[str] = []
+
+class ProductUpdateRequest(BaseModel):
+    sku: str
+    nome: str
+    categoria: str
+    peso_liquido_kg: float
+    preco_b2c: float
+    preco_b2b: float
+    registro_anvisa: Optional[str] = None
+    ativo: bool = True
 
 class AccountCreateRequest(BaseModel):
     owner_id: Optional[str] = None
@@ -279,11 +296,12 @@ def require_roles(allowed_roles: List[str]):
     return role_checker
 
 # ==============================================================================
-# HEALTH, AUTH & DASHBOARD KPIS REAIS
+# HEALTH & AUTH
 # ==============================================================================
 @app.get("/api/health")
 def health_check():
     conn = get_db()
+    ensure_schema_evolutions(conn)
     u_cnt = conn.run("SELECT COUNT(*) FROM users;")[0][0]
     d_cnt = conn.run("SELECT COUNT(*) FROM deals;")[0][0]
     return {"status": "online", "database": "Neon Connected", "users": u_cnt, "deals": d_cnt}
@@ -291,6 +309,7 @@ def health_check():
 @app.post("/api/auth/login")
 def login(payload: LoginRequest):
     conn = get_db()
+    ensure_schema_evolutions(conn)
     rows = conn.run(
         "SELECT id::text, tenant_id::text, nome, email, senha_hash, perfil FROM users WHERE LOWER(email) = :em AND ativo = TRUE LIMIT 1;",
         em=payload.email.lower().strip()
@@ -321,16 +340,20 @@ def login(payload: LoginRequest):
         }
     }
 
+# ==============================================================================
+# DASHBOARD KPIS REAIS (CONSOLIDAÇÃO DA EQUIPE NO GESTOR COMERCIAL)
+# ==============================================================================
 @app.get("/api/dashboards/resumo")
 def obter_resumo_dashboards(user: dict = Depends(get_current_user)):
     conn = get_db()
+    ensure_schema_evolutions(conn)
     tid = user["tenant_id"]
 
-    # 1. Totais Gerais (Gestor)
+    # 1. Totais Gerais da Operação (Gestor)
     r_fat = conn.run("""
-        SELECT COALESCE(SUM(valor_faturado), 0)::float AS total_faturado,
-               COUNT(*)::int AS qtd_pedidos
-        FROM billing_orders WHERE tenant_id = :tid;
+        SELECT COALESCE(SUM(valor_estimado), 0)::float AS total_fechado,
+               COUNT(*)::int AS qtd_vendas
+        FROM deals WHERE tenant_id = :tid AND etapa = 'FECHADO_GANHO';
     """, tid=tid)
     fat_geral = rows_to_dicts(conn, r_fat)[0]
 
@@ -362,98 +385,190 @@ def obter_resumo_dashboards(user: dict = Depends(get_current_user)):
     """, tid=tid)
     por_etapa = rows_to_dicts(conn, r_etapas)
 
-    # 2. Ranking de Vendedores (Gestor) - Vendas Concluídas (Faturadas + Fechadas Ganhas)
-    r_rank = conn.run("""
-        SELECT u.id::text, u.nome, u.meta_mensal::float, u.comissao_percent::float,
-               COALESCE((
-                   SELECT SUM(d.valor_estimado)
-                   FROM deals d
-                   WHERE d.user_id = u.id AND d.tenant_id = :tid AND d.etapa = 'FECHADO_GANHO'
-               ), 0)::float AS realizado,
-               (
-                   SELECT COUNT(*)::int
-                   FROM deals d
-                   WHERE d.user_id = u.id AND d.tenant_id = :tid AND d.etapa = 'FECHADO_GANHO'
-               ) AS qtd_vendas_concluidas,
-               COALESCE((
-                   SELECT SUM(d.valor_estimado)
-                   FROM deals d
-                   WHERE d.user_id = u.id AND d.tenant_id = :tid AND d.etapa NOT IN ('FECHADO_GANHO', 'FECHADO_PERDIDO')
-               ), 0)::float AS pipeline_ativo,
-               (SELECT COUNT(*)::int FROM accounts a WHERE a.owner_id = u.id AND a.tenant_id = :tid) AS total_clientes
+    # 2. Desempenho Individual de Vendedores e Consolidação da Equipe no Nome do Gestor Comercial
+    r_users = conn.run("""
+        SELECT u.id::text, u.nome, u.perfil, u.meta_mensal::float, u.comissao_percent::float,
+               u.gestor_id::text, COALESCE(g.nome, '') AS gestor_nome,
+               COALESCE((SELECT SUM(d.valor_estimado) FROM deals d WHERE d.user_id = u.id AND d.tenant_id = :tid AND d.etapa = 'FECHADO_GANHO'), 0)::float AS realizado_proprio,
+               (SELECT COUNT(*)::int FROM deals d WHERE d.user_id = u.id AND d.tenant_id = :tid AND d.etapa = 'FECHADO_GANHO') AS qtd_vendas_proprias,
+               COALESCE((SELECT SUM(d.valor_estimado) FROM deals d WHERE d.user_id = u.id AND d.tenant_id = :tid AND d.etapa NOT IN ('FECHADO_GANHO', 'FECHADO_PERDIDO')), 0)::float AS pipeline_proprio,
+               (SELECT COUNT(*)::int FROM accounts a WHERE a.owner_id = u.id AND a.tenant_id = :tid) AS clientes_proprios
         FROM users u
-        WHERE u.tenant_id = :tid AND u.ativo = TRUE AND u.perfil IN ('vendedor', 'gestor', 'admin')
-        ORDER BY realizado DESC, pipeline_ativo DESC;
+        LEFT JOIN users g ON g.id = u.gestor_id
+        WHERE u.tenant_id = :tid AND u.ativo = TRUE AND u.perfil IN ('vendedor', 'gestor')
+        ORDER BY u.nome;
     """, tid=tid)
-    ranking_vendedores = rows_to_dicts(conn, r_rank)
+    todos_comerciais = rows_to_dicts(conn, r_users)
 
-    # 3. Métricas Individuais do Usuário Logado (Vendedor - Mês Atual)
-    ensure_deals_numero_unico(conn)
+    # Mapa de subordinação: Gestor soma seus próprios valores + valores de todos os vendedores subordinados a ele
+    ranking_consolidado = []
+    for u in todos_comerciais:
+        if u["perfil"] == "gestor":
+            subordinados = [sub for sub in todos_comerciais if sub["gestor_id"] == u["id"]]
+            realizado_equipe = u["realizado_proprio"] + sum(s["realizado_proprio"] for s in subordinados)
+            qtd_vendas_equipe = u["qtd_vendas_proprias"] + sum(s["qtd_vendas_proprias"] for s in subordinados)
+            pipeline_equipe = u["pipeline_proprio"] + sum(s["pipeline_proprio"] for s in subordinados)
+            clientes_equipe = u["clientes_proprios"] + sum(s["clientes_proprios"] for s in subordinados)
+            meta_equipe = u["meta_mensal"] if u["meta_mensal"] > 0 else sum(s["meta_mensal"] for s in subordinados)
+
+            ranking_consolidado.append({
+                "id": u["id"],
+                "nome": u["nome"],
+                "perfil": "gestor",
+                "gestor_nome": "Gestor Comercial (Equipe Consolidada)",
+                "qtd_subordinados": len(subordinados),
+                "meta_mensal": meta_equipe,
+                "comissao_percent": u["comissao_percent"],
+                "realizado": round(realizado_equipe, 2),
+                "qtd_vendas_concluidas": qtd_vendas_equipe,
+                "pipeline_ativo": round(pipeline_equipe, 2),
+                "total_clientes": clientes_equipe
+            })
+        else:
+            ranking_consolidado.append({
+                "id": u["id"],
+                "nome": u["nome"],
+                "perfil": "vendedor",
+                "gestor_nome": u["gestor_nome"] or "Sem gestor vinculado",
+                "qtd_subordinados": 0,
+                "meta_mensal": u["meta_mensal"],
+                "comissao_percent": u["comissao_percent"],
+                "realizado": round(u["realizado_proprio"], 2),
+                "qtd_vendas_concluidas": u["qtd_vendas_proprias"],
+                "pipeline_ativo": round(u["pipeline_proprio"], 2),
+                "total_clientes": u["clientes_proprios"]
+            })
+
+    ranking_consolidado.sort(key=lambda x: (x["realizado"], x["pipeline_ativo"]), reverse=True)
+    ranking_somente_vendedores = [r for r in ranking_consolidado if r["perfil"] == "vendedor"]
+
+    # 3. Métricas Individuais (ou da Equipe se for Gestor) na Guia Vendedor
     uid = user["sub"]
-    r_usr = conn.run("SELECT meta_mensal::float, comissao_percent::float FROM users WHERE id = :uid;", uid=uid)
-    meta_ind = float(r_usr[0][0]) if r_usr and r_usr[0][0] else 90000.0
-    com_pct = float(r_usr[0][1]) if r_usr and r_usr[0][1] else 3.0
+    perfil_logado = user["perfil"]
 
-    r_vend_mes = conn.run("""
-        SELECT COALESCE(SUM(d.valor_estimado), 0)::float AS total_mes,
-               COUNT(d.id)::int AS qtd_vendas_mes
-        FROM deals d
-        WHERE d.tenant_id = :tid
-          AND d.user_id = :uid
-          AND d.etapa = 'FECHADO_GANHO'
-          AND DATE_TRUNC('month', d.atualizado_em AT TIME ZONE 'America/Sao_Paulo') =
-              DATE_TRUNC('month', NOW() AT TIME ZONE 'America/Sao_Paulo');
-    """, tid=tid, uid=uid)
-    vendas_mes_res = rows_to_dicts(conn, r_vend_mes)[0]
-    realizado_ind = float(vendas_mes_res["total_mes"])
-    qtd_vendas_mes = int(vendas_mes_res["qtd_vendas_mes"])
+    if perfil_logado == "gestor":
+        # Gestor visualiza na aba Vendedor o somatório totalizado de toda a sua equipe subordinada + próprio
+        ids_equipe = [uid] + [s["id"] for s in todos_comerciais if s["gestor_id"] == uid]
+        ids_sql_list = ",".join([f"'{x}'" for x in ids_equipe])
+        gestor_info = next((g for g in ranking_consolidado if g["id"] == uid), None)
+        meta_ind = gestor_info["meta_mensal"] if gestor_info else 250000.0
+        com_pct = gestor_info["comissao_percent"] if gestor_info else 3.0
 
-    r_vend_vendas_lista = conn.run("""
-        SELECT d.id::text,
-               ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade,
-               d.titulo,
-               d.valor_estimado::float AS valor,
-               TO_CHAR(d.atualizado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS data_fechamento,
-               a.empresa_clinica,
-               a.tipo_cliente,
-               COALESCE(bo.status_faturamento, 'AGUARDANDO_CONFERENCIA') AS status_faturamento,
-               bo.numero_nfe
-        FROM deals d
-        JOIN accounts a ON a.id = d.account_id
-        LEFT JOIN billing_orders bo ON bo.deal_id = d.id
-        WHERE d.tenant_id = :tid
-          AND d.user_id = :uid
-          AND d.etapa = 'FECHADO_GANHO'
-          AND DATE_TRUNC('month', d.atualizado_em AT TIME ZONE 'America/Sao_Paulo') =
-              DATE_TRUNC('month', NOW() AT TIME ZONE 'America/Sao_Paulo')
-        ORDER BY d.atualizado_em DESC;
-    """, tid=tid, uid=uid)
-    vendas_realizadas_mes_lista = rows_to_dicts(conn, r_vend_vendas_lista)
+        r_vend_mes = conn.run(f"""
+            SELECT COALESCE(SUM(d.valor_estimado), 0)::float AS total_mes,
+                   COUNT(d.id)::int AS qtd_vendas_mes
+            FROM deals d
+            WHERE d.tenant_id = :tid
+              AND d.user_id IN ({ids_sql_list})
+              AND d.etapa = 'FECHADO_GANHO'
+              AND DATE_TRUNC('month', d.atualizado_em AT TIME ZONE 'America/Sao_Paulo') =
+                  DATE_TRUNC('month', NOW() AT TIME ZONE 'America/Sao_Paulo');
+        """, tid=tid)
+        vendas_mes_res = rows_to_dicts(conn, r_vend_mes)[0]
+        realizado_ind = float(vendas_mes_res["total_mes"])
+        qtd_vendas_mes = int(vendas_mes_res["qtd_vendas_mes"])
 
-    r_vend_pipe = conn.run("""
-        SELECT COALESCE(SUM(valor_estimado), 0)::float AS pipe,
-               COUNT(*)::int AS abertos
-        FROM deals WHERE tenant_id = :tid AND user_id = :uid AND etapa NOT IN ('FECHADO_GANHO', 'FECHADO_PERDIDO');
-    """, tid=tid, uid=uid)
-    pipe_ind = rows_to_dicts(conn, r_vend_pipe)[0]
+        r_vend_vendas_lista = conn.run(f"""
+            SELECT d.id::text,
+                   ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade,
+                   d.titulo, d.valor_estimado::float AS valor,
+                   TO_CHAR(d.atualizado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS data_fechamento,
+                   a.empresa_clinica, a.tipo_cliente, u.nome AS vendedor_nome,
+                   COALESCE(bo.status_faturamento, 'AGUARDANDO_CONFERENCIA') AS status_faturamento,
+                   bo.numero_nfe
+            FROM deals d
+            JOIN accounts a ON a.id = d.account_id
+            JOIN users u ON u.id = d.user_id
+            LEFT JOIN billing_orders bo ON bo.deal_id = d.id
+            WHERE d.tenant_id = :tid
+              AND d.user_id IN ({ids_sql_list})
+              AND d.etapa = 'FECHADO_GANHO'
+              AND DATE_TRUNC('month', d.atualizado_em AT TIME ZONE 'America/Sao_Paulo') =
+                  DATE_TRUNC('month', NOW() AT TIME ZONE 'America/Sao_Paulo')
+            ORDER BY d.atualizado_em DESC;
+        """, tid=tid)
+        vendas_realizadas_mes_lista = rows_to_dicts(conn, r_vend_vendas_lista)
 
-    r_vend_carteira = conn.run("""
-        SELECT id::text, empresa_clinica, nome_contato, tipo_cliente, estagio_relacionamento,
-               consumo_estimado_kg_mes::float, whatsapp
-        FROM accounts
-        WHERE tenant_id = :tid AND owner_id = :uid
-        ORDER BY estagio_relacionamento = 'CLIENTE_ATIVO' DESC, consumo_estimado_kg_mes DESC
-        LIMIT 8;
-    """, tid=tid, uid=uid)
-    carteira_vendedor = rows_to_dicts(conn, r_vend_carteira)
+        r_vend_pipe = conn.run(f"""
+            SELECT COALESCE(SUM(valor_estimado), 0)::float AS pipe,
+                   COUNT(*)::int AS abertos
+            FROM deals WHERE tenant_id = :tid AND user_id IN ({ids_sql_list}) AND etapa NOT IN ('FECHADO_GANHO', 'FECHADO_PERDIDO');
+        """, tid=tid)
+        pipe_ind = rows_to_dicts(conn, r_vend_pipe)[0]
+
+        r_vend_carteira = conn.run(f"""
+            SELECT id::text, empresa_clinica, nome_contato, tipo_cliente, estagio_relacionamento,
+                   consumo_estimado_kg_mes::float, whatsapp
+            FROM accounts
+            WHERE tenant_id = :tid AND owner_id IN ({ids_sql_list})
+            ORDER BY estagio_relacionamento = 'CLIENTE_ATIVO' DESC, consumo_estimado_kg_mes DESC
+            LIMIT 10;
+        """, tid=tid)
+        carteira_vendedor = rows_to_dicts(conn, r_vend_carteira)
+    else:
+        r_usr = conn.run("SELECT meta_mensal::float, comissao_percent::float FROM users WHERE id = :uid;", uid=uid)
+        meta_ind = float(r_usr[0][0]) if r_usr and r_usr[0][0] else 90000.0
+        com_pct = float(r_usr[0][1]) if r_usr and r_usr[0][1] else 3.0
+
+        r_vend_mes = conn.run("""
+            SELECT COALESCE(SUM(d.valor_estimado), 0)::float AS total_mes,
+                   COUNT(d.id)::int AS qtd_vendas_mes
+            FROM deals d
+            WHERE d.tenant_id = :tid
+              AND d.user_id = :uid
+              AND d.etapa = 'FECHADO_GANHO'
+              AND DATE_TRUNC('month', d.atualizado_em AT TIME ZONE 'America/Sao_Paulo') =
+                  DATE_TRUNC('month', NOW() AT TIME ZONE 'America/Sao_Paulo');
+        """, tid=tid, uid=uid)
+        vendas_mes_res = rows_to_dicts(conn, r_vend_mes)[0]
+        realizado_ind = float(vendas_mes_res["total_mes"])
+        qtd_vendas_mes = int(vendas_mes_res["qtd_vendas_mes"])
+
+        r_vend_vendas_lista = conn.run("""
+            SELECT d.id::text,
+                   ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade,
+                   d.titulo, d.valor_estimado::float AS valor,
+                   TO_CHAR(d.atualizado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS data_fechamento,
+                   a.empresa_clinica, a.tipo_cliente, u.nome AS vendedor_nome,
+                   COALESCE(bo.status_faturamento, 'AGUARDANDO_CONFERENCIA') AS status_faturamento,
+                   bo.numero_nfe
+            FROM deals d
+            JOIN accounts a ON a.id = d.account_id
+            JOIN users u ON u.id = d.user_id
+            LEFT JOIN billing_orders bo ON bo.deal_id = d.id
+            WHERE d.tenant_id = :tid
+              AND d.user_id = :uid
+              AND d.etapa = 'FECHADO_GANHO'
+              AND DATE_TRUNC('month', d.atualizado_em AT TIME ZONE 'America/Sao_Paulo') =
+                  DATE_TRUNC('month', NOW() AT TIME ZONE 'America/Sao_Paulo')
+            ORDER BY d.atualizado_em DESC;
+        """, tid=tid, uid=uid)
+        vendas_realizadas_mes_lista = rows_to_dicts(conn, r_vend_vendas_lista)
+
+        r_vend_pipe = conn.run("""
+            SELECT COALESCE(SUM(valor_estimado), 0)::float AS pipe,
+                   COUNT(*)::int AS abertos
+            FROM deals WHERE tenant_id = :tid AND user_id = :uid AND etapa NOT IN ('FECHADO_GANHO', 'FECHADO_PERDIDO');
+        """, tid=tid, uid=uid)
+        pipe_ind = rows_to_dicts(conn, r_vend_pipe)[0]
+
+        r_vend_carteira = conn.run("""
+            SELECT id::text, empresa_clinica, nome_contato, tipo_cliente, estagio_relacionamento,
+                   consumo_estimado_kg_mes::float, whatsapp
+            FROM accounts
+            WHERE tenant_id = :tid AND owner_id = :uid
+            ORDER BY estagio_relacionamento = 'CLIENTE_ATIVO' DESC, consumo_estimado_kg_mes DESC
+            LIMIT 8;
+        """, tid=tid, uid=uid)
+        carteira_vendedor = rows_to_dicts(conn, r_vend_carteira)
 
     total_encerrados = pipe_geral["deals_ganhos"] + pipe_geral["deals_perdidos"]
     taxa_conversao = round((pipe_geral["deals_ganhos"] / total_encerrados) * 100, 1) if total_encerrados > 0 else 0.0
 
     return {
         "gestor": {
-            "receita_faturada": fat_geral["total_faturado"],
-            "qtd_pedidos_faturados": fat_geral["qtd_pedidos"],
+            "receita_faturada": fat_geral["total_fechado"],
+            "qtd_pedidos_faturados": fat_geral["qtd_vendas"],
             "pipeline_bruto": pipe_geral["pipeline_bruto"],
             "forecast_ponderado": round(pipe_geral["forecast_ponderado"], 2),
             "deals_abertos": pipe_geral["deals_abertos"],
@@ -463,10 +578,12 @@ def obter_resumo_dashboards(user: dict = Depends(get_current_user)):
             "b2b_valor": canais.get("B2B", {}).get("valor", 0.0),
             "b2c_valor": canais.get("B2C", {}).get("valor", 0.0),
             "por_etapa": por_etapa,
-            "ranking_vendedores": ranking_vendedores
+            "ranking_consolidado": ranking_consolidado,
+            "ranking_vendedores": ranking_somente_vendedores
         },
         "vendedor": {
             "mes_referencia": datetime.now().strftime("%m/%Y"),
+            "escopo_equipe": perfil_logado == "gestor",
             "meta_mensal": meta_ind,
             "realizado": realizado_ind,
             "qtd_vendas_mes": qtd_vendas_mes,
@@ -481,7 +598,7 @@ def obter_resumo_dashboards(user: dict = Depends(get_current_user)):
     }
 
 # ==============================================================================
-# USUÁRIOS / EQUIPE & PRODUTOS
+# USUÁRIOS / EQUIPE (COM SUBORDINAÇÃO AO GESTOR E EDIÇÃO DE METAS)
 # ==============================================================================
 @app.get("/api/users/vendedores")
 def listar_vendedores_disponiveis(user: dict = Depends(get_current_user)):
@@ -497,73 +614,93 @@ def listar_vendedores_disponiveis(user: dict = Depends(get_current_user)):
 @app.get("/api/admin/users")
 def listar_usuarios(user: dict = Depends(require_roles(["admin", "gestor"]))):
     conn = get_db()
-    rows = conn.run("SELECT id::text, nome, email, perfil, meta_mensal::float, comissao_percent::float, ativo FROM users WHERE tenant_id = :tid ORDER BY nome;", tid=user["tenant_id"])
+    ensure_schema_evolutions(conn)
+    rows = conn.run("""
+        SELECT u.id::text, u.nome, u.email, u.perfil, u.meta_mensal::float,
+               u.comissao_percent::float, u.ativo, u.gestor_id::text,
+               COALESCE(g.nome, '') AS gestor_nome
+        FROM users u
+        LEFT JOIN users g ON g.id = u.gestor_id
+        WHERE u.tenant_id = :tid
+        ORDER BY u.perfil = 'gestor' DESC, u.nome;
+    """, tid=user["tenant_id"])
     return rows_to_dicts(conn, rows)
 
 @app.post("/api/admin/users")
 def criar_usuario(payload: UserCreateRequest, user: dict = Depends(require_roles(["admin", "gestor"]))):
     conn = get_db()
+    ensure_schema_evolutions(conn)
     try:
+        gid = payload.gestor_id if (payload.perfil == "vendedor" and payload.gestor_id) else None
         rows = conn.run("""
-            INSERT INTO users (tenant_id, nome, email, senha_hash, perfil, meta_mensal, comissao_percent)
-            VALUES (:tid, :nome, :em, :senha, :perfil, :meta, :com)
+            INSERT INTO users (tenant_id, nome, email, senha_hash, perfil, meta_mensal, comissao_percent, gestor_id)
+            VALUES (:tid, :nome, :em, :senha, :perfil, :meta, :com, :gid)
             RETURNING id::text, nome, email, perfil, meta_mensal::float;
-        """, tid=user["tenant_id"], nome=payload.nome, em=payload.email.lower().strip(), senha=payload.senha, perfil=payload.perfil, meta=payload.meta_mensal, com=payload.comissao_percent)
+        """, tid=user["tenant_id"], nome=payload.nome, em=payload.email.lower().strip(), senha=payload.senha,
+             perfil=payload.perfil, meta=payload.meta_mensal, com=payload.comissao_percent, gid=gid)
         return rows_to_dicts(conn, rows)[0]
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
-
-
-class UserUpdateRequest(BaseModel):
-    nome: str
-    email: str
-    perfil: str
-    meta_mensal: float = 0.0
-    comissao_percent: float = 3.0
-    ativo: bool = True
-    nova_senha: Optional[str] = None
-
-class ProductUpdateRequest(BaseModel):
-    sku: str
-    nome: str
-    categoria: str
-    peso_liquido_kg: float
-    preco_b2c: float
-    preco_b2b: float
-    registro_anvisa: Optional[str] = None
-    ativo: bool = True
 
 @app.patch("/api/admin/users/{user_id}")
 def atualizar_usuario(user_id: str, payload: UserUpdateRequest, user: dict = Depends(require_roles(["admin", "gestor"]))):
     if payload.perfil not in ("admin", "gestor", "vendedor", "faturista"):
         raise HTTPException(status_code=400, detail="Perfil inválido")
     conn = get_db()
+    ensure_schema_evolutions(conn)
     try:
+        gid = payload.gestor_id if (payload.perfil == "vendedor" and payload.gestor_id) else None
         if payload.nova_senha and payload.nova_senha.strip():
             rows = conn.run("""
                 UPDATE users
                 SET nome = :nome, email = :em, perfil = :perfil, meta_mensal = :meta,
-                    comissao_percent = :com, ativo = :ativo, senha_hash = :senha
+                    comissao_percent = :com, ativo = :ativo, gestor_id = :gid, senha_hash = :senha
                 WHERE id = :uid AND tenant_id = :tid
                 RETURNING id::text, nome, email, perfil, meta_mensal::float, comissao_percent::float, ativo;
             """, nome=payload.nome, em=payload.email.lower().strip(), perfil=payload.perfil,
                  meta=payload.meta_mensal, com=payload.comissao_percent, ativo=payload.ativo,
-                 senha=payload.nova_senha.strip(), uid=user_id, tid=user["tenant_id"])
+                 gid=gid, senha=payload.nova_senha.strip(), uid=user_id, tid=user["tenant_id"])
         else:
             rows = conn.run("""
                 UPDATE users
                 SET nome = :nome, email = :em, perfil = :perfil, meta_mensal = :meta,
-                    comissao_percent = :com, ativo = :ativo
+                    comissao_percent = :com, ativo = :ativo, gestor_id = :gid
                 WHERE id = :uid AND tenant_id = :tid
                 RETURNING id::text, nome, email, perfil, meta_mensal::float, comissao_percent::float, ativo;
             """, nome=payload.nome, em=payload.email.lower().strip(), perfil=payload.perfil,
                  meta=payload.meta_mensal, com=payload.comissao_percent, ativo=payload.ativo,
-                 uid=user_id, tid=user["tenant_id"])
+                 gid=gid, uid=user_id, tid=user["tenant_id"])
         if not rows:
             raise HTTPException(status_code=404, detail="Usuário não encontrado")
         return rows_to_dicts(conn, rows)[0]
     except HTTPException:
         raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+# ==============================================================================
+# PRODUTOS
+# ==============================================================================
+@app.get("/api/products")
+def listar_produtos(user: dict = Depends(get_current_user)):
+    conn = get_db()
+    rows = conn.run("""
+        SELECT id::text, sku, nome, categoria, peso_liquido_kg::float, preco_b2c::float, preco_b2b::float,
+               registro_anvisa, upsell_sku, cross_sell_skus
+        FROM products WHERE tenant_id = :tid AND ativo = TRUE ORDER BY nome;
+    """, tid=user["tenant_id"])
+    return rows_to_dicts(conn, rows)
+
+@app.post("/api/products")
+def criar_produto(payload: ProductCreateRequest, user: dict = Depends(require_roles(["admin", "gestor"]))):
+    conn = get_db()
+    try:
+        rows = conn.run("""
+            INSERT INTO products (tenant_id, sku, nome, categoria, peso_liquido_kg, preco_b2c, preco_b2b, custo_unitario, registro_anvisa, upsell_sku, cross_sell_skus)
+            VALUES (:tid, :sku, :nome, :cat, :peso, :b2c, :b2b, :custo, :anvisa, :upsell, CAST(:cross AS jsonb))
+            RETURNING id::text, sku, nome, categoria, peso_liquido_kg::float, preco_b2c::float, preco_b2b::float, registro_anvisa;
+        """, tid=user["tenant_id"], sku=payload.sku.upper().strip(), nome=payload.nome, cat=payload.categoria, peso=payload.peso_liquido_kg, b2c=payload.preco_b2c, b2b=payload.preco_b2b, custo=payload.custo_unitario, anvisa=payload.registro_anvisa, upsell=payload.upsell_sku, cross=json.dumps(payload.cross_sell_skus))
+        return rows_to_dicts(conn, rows)[0]
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -588,31 +725,8 @@ def atualizar_produto(product_id: str, payload: ProductUpdateRequest, user: dict
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@app.get("/api/products")
-def listar_produtos(user: dict = Depends(get_current_user)):
-    conn = get_db()
-    rows = conn.run("""
-        SELECT id::text, sku, nome, categoria, peso_liquido_kg::float, preco_b2c::float, preco_b2b::float,
-               registro_anvisa, upsell_sku, cross_sell_skus
-        FROM products WHERE tenant_id = :tid AND ativo = TRUE ORDER BY nome;
-    """, tid=user["tenant_id"])
-    return rows_to_dicts(conn, rows)
-
-@app.post("/api/products")
-def criar_produto(payload: ProductCreateRequest, user: dict = Depends(require_roles(["admin", "gestor"]))):
-    conn = get_db()
-    try:
-        rows = conn.run("""
-            INSERT INTO products (tenant_id, sku, nome, categoria, peso_liquido_kg, preco_b2c, preco_b2b, custo_unitario, registro_anvisa, upsell_sku, cross_sell_skus)
-            VALUES (:tid, :sku, :nome, :cat, :peso, :b2c, :b2b, :custo, :anvisa, :upsell, CAST(:cross AS jsonb))
-            RETURNING id::text, sku, nome, categoria, peso_liquido_kg::float, preco_b2c::float, preco_b2b::float, registro_anvisa;
-        """, tid=user["tenant_id"], sku=payload.sku.upper().strip(), nome=payload.nome, cat=payload.categoria, peso=payload.peso_liquido_kg, b2c=payload.preco_b2c, b2b=payload.preco_b2b, custo=payload.custo_unitario, anvisa=payload.registro_anvisa, upsell=payload.upsell_sku, cross=json.dumps(payload.cross_sell_skus))
-        return rows_to_dicts(conn, rows)[0]
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
 # ==============================================================================
-# CLIENTES: LISTAGEM, CRIAÇÃO E EDIÇÃO / REATRIBUIÇÃO DE VENDEDOR
+# CLIENTES & LEADS
 # ==============================================================================
 @app.get("/api/accounts")
 def listar_clientes(user: dict = Depends(get_current_user)):
@@ -636,7 +750,7 @@ def listar_clientes(user: dict = Depends(get_current_user)):
 @app.post("/api/accounts")
 def criar_cliente_com_fluxo(payload: AccountCreateRequest, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
     conn = get_db()
-    ensure_deals_numero_unico(conn)
+    ensure_schema_evolutions(conn)
     try:
         candidato_owner = payload.owner_id or (user["sub"] if user["perfil"] == "vendedor" else None)
         owner_id = resolve_valid_user_id(conn, user["tenant_id"], candidato_owner)
@@ -676,14 +790,16 @@ def criar_cliente_com_fluxo(payload: AccountCreateRequest, user: dict = Depends(
         d_rows = conn.run("""
             INSERT INTO deals (tenant_id, account_id, user_id, titulo, etapa, valor_estimado, probabilidade)
             VALUES (:tid, :aid, :uid, :tit, :et, :val, :prob)
-            RETURNING id::text, COALESCE(numero_oportunidade, 0)::int AS numero_oportunidade, ('#OP-' || COALESCE(numero_oportunidade::text, LEFT(id::text, 6))) AS codigo_oportunidade, titulo, etapa, valor_estimado::float;
+            RETURNING id::text, COALESCE(numero_oportunidade, 0)::int AS numero_oportunidade,
+                      ('#OP-' || COALESCE(numero_oportunidade::text, LEFT(id::text, 6))) AS codigo_oportunidade,
+                      titulo, etapa, valor_estimado::float;
         """, tid=user["tenant_id"], aid=conta["id"], uid=owner_id, tit=titulo_deal, et=etapa_inicial_deal,
              val=valor_est, prob=PROB_ETAPA[etapa_inicial_deal])
         deal_criado = rows_to_dicts(conn, d_rows)[0]
 
         msg_auditoria = (
-            f"[{user['nome']}] Cadastrou {payload.empresa_clinica} como {'CLIENTE BASE (Ativo)' if is_base else 'NOVO LEAD'} "
-            f"sob responsabilidade de {vendedor_nome}. Fluxo iniciado em {etapa_inicial_deal}."
+            f"[{user['nome']}] Cadastrou {payload.empresa_clinica} ({deal_criado['codigo_oportunidade']}) como {'CLIENTE BASE' if is_base else 'NOVO LEAD'} "
+            f"sob responsabilidade de {vendedor_nome}."
         )
         registrar_auditoria(conn, user["tenant_id"], deal_criado["id"], msg_auditoria, None, etapa_inicial_deal)
 
@@ -724,7 +840,6 @@ def editar_cliente_e_reatribuir(account_id: str, payload: AccountUpdateRequest, 
              contato=payload.nome_contato, emp=payload.empresa_clinica, doc=payload.documento_cro_cnpj,
              wa=payload.whatsapp, cons=payload.consumo_estimado_kg_mes, aid=account_id, tid=user["tenant_id"])
 
-        # Se o vendedor responsável foi alterado, transfere também as oportunidades abertas desse cliente
         deals_abertos = conn.run("""
             UPDATE deals
             SET user_id = :oid, atualizado_em = NOW()
@@ -753,7 +868,7 @@ def editar_cliente_e_reatribuir(account_id: str, payload: AccountUpdateRequest, 
 @app.post("/api/accounts/{account_id}/nova-oportunidade-base")
 def criar_oportunidade_cliente_base(account_id: str, payload: NovaOportunidadeBaseRequest, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
     conn = get_db()
-    ensure_deals_numero_unico(conn)
+    ensure_schema_evolutions(conn)
     acc_rows = conn.run("""
         SELECT id::text, owner_id::text, tipo_cliente, estagio_relacionamento, empresa_clinica,
                consumo_estimado_kg_mes::float
@@ -773,26 +888,30 @@ def criar_oportunidade_cliente_base(account_id: str, payload: NovaOportunidadeBa
     d_rows = conn.run("""
         INSERT INTO deals (tenant_id, account_id, user_id, titulo, etapa, valor_estimado, probabilidade)
         VALUES (:tid, :aid, :uid, :tit, :et, :val, :prob)
-        RETURNING id::text, COALESCE(numero_oportunidade, 0)::int AS numero_oportunidade, ('#OP-' || COALESCE(numero_oportunidade::text, LEFT(id::text, 6))) AS codigo_oportunidade, titulo, etapa, valor_estimado::float;
+        RETURNING id::text, COALESCE(numero_oportunidade, 0)::int AS numero_oportunidade,
+                  ('#OP-' || COALESCE(numero_oportunidade::text, LEFT(id::text, 6))) AS codigo_oportunidade,
+                  titulo, etapa, valor_estimado::float;
     """, tid=user["tenant_id"], aid=account_id, uid=owner_id, tit=titulo, et=etapa_base, val=valor_est, prob=PROB_ETAPA[etapa_base])
     deal = rows_to_dicts(conn, d_rows)[0]
 
     registrar_auditoria(
         conn, user["tenant_id"], deal["id"],
-        f"[{user['nome']}] Abriu Nova Oportunidade para CLIENTE BASE '{acc['empresa_clinica']}' direto na etapa de Orçamento.",
+        f"[{user['nome']}] Abriu Nova Oportunidade {deal['codigo_oportunidade']} para CLIENTE BASE '{acc['empresa_clinica']}'.",
         None, etapa_base
     )
     return deal
 
 # ==============================================================================
-# FUNIL KANBAN, AUDITORIA, ORÇAMENTOS, FATURAMENTO & WHATSAPP
+# DEALS, EXCLUSÃO, AUDITORIA, ORÇAMENTOS, FATURAMENTO & WHATSAPP
 # ==============================================================================
 @app.get("/api/deals")
 def listar_deals(user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
     conn = get_db()
-    ensure_deals_numero_unico(conn)
+    ensure_schema_evolutions(conn)
     rows = conn.run("""
-        SELECT d.id::text, COALESCE(d.numero_oportunidade, 0)::int AS numero_oportunidade, ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade, d.titulo, d.etapa, d.valor_estimado::float, d.probabilidade,
+        SELECT d.id::text, COALESCE(d.numero_oportunidade, 0)::int AS numero_oportunidade,
+               ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade,
+               d.titulo, d.etapa, d.valor_estimado::float, d.probabilidade,
                d.motivo_perda, d.concorrente_citado, d.preco_concorrente_kg::float,
                a.id::text AS account_id, a.tipo_cliente, a.estagio_relacionamento,
                a.nome_contato, a.empresa_clinica, a.documento_cro_cnpj, a.whatsapp,
@@ -865,7 +984,7 @@ def atualizar_etapa_deal(deal_id: str, payload: DealStageUpdateRequest, user: di
         billing_created = rows_to_dicts(conn, bo_rows)[0]
 
     detalhe_perda = f" | Motivo: {payload.motivo_perda} (Concorrente: {payload.concorrente_citado or 'N/I'})" if nova_etapa == "FECHADO_PERDIDO" else ""
-    detalhe_conta = f" | Classificação da conta: {estagio_conta_atual} -> {novo_estagio_conta}" if novo_estagio_conta != estagio_conta_atual else ""
+    detalhe_conta = f" | Conta: {estagio_conta_atual} -> {novo_estagio_conta}" if novo_estagio_conta != estagio_conta_atual else ""
     gatilho_txt = payload.evento_gatilho or f"[{user['nome']}] Moveu '{deal['empresa_clinica']}' de {etapa_ant} para {nova_etapa}{detalhe_conta}{detalhe_perda}"
 
     registrar_auditoria(conn, user["tenant_id"], deal_id, gatilho_txt, etapa_ant, nova_etapa)
@@ -877,7 +996,6 @@ def atualizar_etapa_deal(deal_id: str, payload: DealStageUpdateRequest, user: di
         "estagio_conta": novo_estagio_conta,
         "billing_order": billing_created
     }
-
 
 @app.delete("/api/deals/{deal_id}")
 def excluir_oportunidade_negocio(deal_id: str, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
@@ -896,24 +1014,15 @@ def excluir_oportunidade_negocio(deal_id: str, user: dict = Depends(require_role
         if user["perfil"] == "vendedor" and deal["user_id"] != user["sub"]:
             raise HTTPException(status_code=403, detail="Você só pode excluir oportunidades da sua própria carteira.")
 
-        # Impede exclusão se já houver ordem de faturamento vinculada
         bo_rows = conn.run("SELECT COUNT(*)::int FROM billing_orders WHERE deal_id = :did;", did=deal_id)
         if bo_rows and int(bo_rows[0][0]) > 0:
-            raise HTTPException(
-                status_code=400,
-                detail="Esta oportunidade já possui ordem de faturamento gerada e não pode ser excluída."
-            )
+            raise HTTPException(status_code=400, detail="Esta oportunidade já possui ordem de faturamento e não pode ser excluída.")
 
         conn.run("DELETE FROM automation_logs WHERE deal_id = :did AND tenant_id = :tid;", did=deal_id, tid=user["tenant_id"])
         conn.run("DELETE FROM budgets WHERE deal_id = :did AND tenant_id = :tid;", did=deal_id, tid=user["tenant_id"])
         conn.run("DELETE FROM deals WHERE id = :did AND tenant_id = :tid;", did=deal_id, tid=user["tenant_id"])
 
-        return {
-            "status": "deleted",
-            "deal_id": deal_id,
-            "empresa": deal["empresa_clinica"],
-            "titulo": deal["titulo"]
-        }
+        return {"status": "deleted", "deal_id": deal_id, "empresa": deal["empresa_clinica"]}
     except HTTPException:
         raise
     except Exception as e:
@@ -986,16 +1095,19 @@ def listar_budgets(user: dict = Depends(get_current_user)):
     """, tid=user["tenant_id"])
     return rows_to_dicts(conn, rows)
 
+# ==============================================================================
+# FATURAMENTO (ISOLADO ESTRITAMENTE AO PRÓPRIO VENDEDOR QUANDO PERFIL == VENDEDOR)
+# ==============================================================================
 @app.get("/api/faturamento/fila")
 def listar_fila_faturamento(user: dict = Depends(require_roles(["admin", "faturista", "gestor", "vendedor"]))):
     conn = get_db()
-    ensure_deals_numero_unico(conn)
+    ensure_schema_evolutions(conn)
     if user["perfil"] == "vendedor":
         rows = conn.run("""
-            SELECT bo.id::text, bo.status_faturamento, bo.numero_nfe, bo.codigo_rastreio,
+            SELECT bo.id::text, bo.vendedor_id::text, bo.status_faturamento, bo.numero_nfe, bo.codigo_rastreio,
                    bo.valor_faturado::float, a.empresa_clinica AS empresa, a.documento_cro_cnpj AS documento,
                    a.tipo_cliente AS tipo, u.nome AS vendedor, b.codigo_budget,
-                   (''#OP-'' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade
+                   ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade
             FROM billing_orders bo
             JOIN accounts a ON a.id = bo.account_id
             JOIN users u ON u.id = bo.vendedor_id
@@ -1006,10 +1118,10 @@ def listar_fila_faturamento(user: dict = Depends(require_roles(["admin", "faturi
         """, tid=user["tenant_id"], uid=user["sub"])
     else:
         rows = conn.run("""
-            SELECT bo.id::text, bo.status_faturamento, bo.numero_nfe, bo.codigo_rastreio,
+            SELECT bo.id::text, bo.vendedor_id::text, bo.status_faturamento, bo.numero_nfe, bo.codigo_rastreio,
                    bo.valor_faturado::float, a.empresa_clinica AS empresa, a.documento_cro_cnpj AS documento,
                    a.tipo_cliente AS tipo, u.nome AS vendedor, b.codigo_budget,
-                   (''#OP-'' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade
+                   ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade
             FROM billing_orders bo
             JOIN accounts a ON a.id = bo.account_id
             JOIN users u ON u.id = bo.vendedor_id
@@ -1041,6 +1153,9 @@ def atualizar_faturamento(order_id: str, payload: FaturamentoUpdateRequest, user
     )
     return {"message": "Faturamento atualizado", "order": updated}
 
+# ==============================================================================
+# WHATSAPP
+# ==============================================================================
 @app.get("/api/whatsapp/{account_id}")
 def listar_mensagens_whatsapp(account_id: str, user: dict = Depends(get_current_user)):
     conn = get_db()
