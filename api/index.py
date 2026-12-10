@@ -1,16 +1,16 @@
-import os
-from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+import os, json, uuid
+from datetime import datetime, timedelta, timezone, date
+from typing import List, Optional, Dict, Any
 import psycopg2
 from psycopg2.extras import RealDictCursor
-from fastapi import FastAPI, Header, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import jwt, JWTError
 from pydantic import BaseModel
 from api.services.budget_engine import calcular_budget_inteligente, calcular_indice_posicionamento
 
-app = FastAPI(title="Dental3D CRM API - Multi-Tenant RBAC", version="1.2.0")
+app = FastAPI(title="Dental3D CRM API - Full PostgreSQL", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -21,63 +21,95 @@ app.add_middleware(
 
 SECRET_KEY = os.getenv("JWT_SECRET", "quantum3d-dental-crm-secret-2026")
 DATABASE_URL = os.getenv("DATABASE_URL")
+DEFAULT_TENANT = "11111111-1111-1111-1111-111111111111"
 ALGORITHM = "HS256"
 security = HTTPBearer()
 
-def get_db_conn():
-    if not DATABASE_URL:
-        return None
-    return psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
-
-# Fallback em memória caso DATABASE_URL não esteja configurada no ambiente
-FALLBACK_USERS = {
-    "gestor@quantum3d.com.br": {
-        "id": "u-gestor-01", "tenant_id": "11111111-1111-1111-1111-111111111111",
-        "nome": "Carlos Eduardo (Gestor)", "email": "gestor@quantum3d.com.br",
-        "senha_hash": "123", "perfil": "gestor"
-    },
-    "vendedor@quantum3d.com.br": {
-        "id": "u-vend-01", "tenant_id": "11111111-1111-1111-1111-111111111111",
-        "nome": "Fernanda Alves (Consultora)", "email": "vendedor@quantum3d.com.br",
-        "senha_hash": "123", "perfil": "vendedor"
-    },
-    "faturista@quantum3d.com.br": {
-        "id": "u-fat-01", "tenant_id": "11111111-1111-1111-1111-111111111111",
-        "nome": "Roberto Lima (Faturamento)", "email": "faturista@quantum3d.com.br",
-        "senha_hash": "123", "perfil": "faturista"
-    }
+PROB_ETAPA = {
+    "NOVO_LEAD": 10,
+    "QUALIFICACAO_TECNICA": 25,
+    "AMOSTRA_CALIBRACAO": 45,
+    "BUDGET_ENVIADO": 65,
+    "NEGOCIACAO": 85,
+    "FECHADO_GANHO": 100,
+    "FECHADO_PERDIDO": 0
 }
 
-MOCK_BILLING_QUEUE = [
-    {
-        "id": "FAT-2026-089",
-        "empresa": "Lab. Prótese Digital BH",
-        "documento": "38.912.440/0001-12",
-        "tipo": "B2B",
-        "vendedor": "Fernanda Alves",
-        "itens_resumo": "3x Bombona Resina Modelos 5kg + 2x Guia Cirúrgico 500g",
-        "valor_faturado": 2310.00,
-        "status_faturamento": "AGUARDANDO_CONFERENCIA",
-        "numero_nfe": None,
-        "codigo_rastreio": None
-    },
-    {
-        "id": "FAT-2026-088",
-        "empresa": "Consultório Dra. Camila Mendes",
-        "documento": "CRO-MG 48.920",
-        "tipo": "B2C",
-        "vendedor": "Fernanda Alves",
-        "itens_resumo": "3x Resina Lavável Modelos 1kg",
-        "valor_faturado": 567.00,
-        "status_faturamento": "NFE_EMITIDA",
-        "numero_nfe": "000.014.892",
-        "codigo_rastreio": "BR984512304MG"
-    }
-]
+def get_db_conn():
+    if not DATABASE_URL:
+        raise HTTPException(status_code=500, detail="DATABASE_URL não configurada no ambiente.")
+    return psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
+
+def resolve_valid_user_id(cur, tenant_id: str, sub_id: str) -> str:
+    try:
+        uuid.UUID(str(sub_id))
+        cur.execute("SELECT id::text FROM users WHERE id = %s;", (sub_id,))
+        row = cur.fetchone()
+        if row:
+            return row["id"]
+    except Exception:
+        pass
+    cur.execute("SELECT id::text FROM users WHERE tenant_id = %s AND ativo = TRUE LIMIT 1;", (tenant_id,))
+    row = cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=400, detail="Nenhum usuário ativo encontrado no tenant.")
+    return row["id"]
 
 class LoginRequest(BaseModel):
     email: str
     senha: str
+
+class UserCreateRequest(BaseModel):
+    nome: str
+    email: str
+    senha: str
+    perfil: str
+    meta_mensal: float = 0.0
+    comissao_percent: float = 3.0
+
+class ProductCreateRequest(BaseModel):
+    sku: str
+    nome: str
+    categoria: str
+    peso_liquido_kg: float
+    preco_b2c: float
+    preco_b2b: float
+    custo_unitario: float = 0.0
+    registro_anvisa: Optional[str] = None
+    upsell_sku: Optional[str] = None
+    cross_sell_skus: List[str] = []
+
+class AccountCreateRequest(BaseModel):
+    tipo_cliente: str
+    nome_contato: str
+    empresa_clinica: str
+    documento_cro_cnpj: str
+    whatsapp: str
+    email: Optional[str] = None
+    cidade: Optional[str] = None
+    uf: Optional[str] = None
+    impressora_3d: str = "Phrozen Sonic Mighty 8K"
+    aplicacao_principal: str = "Modelos Ortodônticos"
+    consumo_estimado_kg_mes: float = 2.0
+    origem_captacao: str = "CADASTRO_DIRETO"
+    criar_deal_automatico: bool = True
+
+class DealStageUpdateRequest(BaseModel):
+    etapa: str
+    evento_gatilho: str = "Movimentação no Funil"
+    motivo_perda: Optional[str] = None
+    concorrente_citado: Optional[str] = None
+    preco_concorrente_kg: Optional[float] = None
+
+class BudgetItemInput(BaseModel):
+    sku: str
+    quantidade: int
+
+class BudgetCreateRequest(BaseModel):
+    deal_id: str
+    tipo_cliente: str
+    itens: List[BudgetItemInput]
+    desconto_extra_percent: float = 0.0
 
 class FaturamentoUpdateRequest(BaseModel):
     status_faturamento: str
@@ -94,70 +126,47 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
 def require_roles(allowed_roles: List[str]):
     def role_checker(user: dict = Depends(get_current_user)):
         if user.get("perfil") not in allowed_roles:
-            raise HTTPException(
-                status_code=403,
-                detail=f"Acesso negado para o perfil '{user.get('perfil')}'."
-            )
+            raise HTTPException(status_code=403, detail=f"Acesso restrito ao(s) perfil(is): {allowed_roles}")
         return user
     return role_checker
 
 @app.get("/api/health")
 def health_check():
-    db_status = "disconnected"
-    try:
-        conn = get_db_conn()
-        if conn:
-            cur = conn.cursor()
-            cur.execute("SELECT COUNT(*) AS total FROM users;")
-            total_users = cur.fetchone()["total"]
-            cur.close()
-            conn.close()
-            db_status = f"connected (users={total_users})"
-    except Exception as e:
-        db_status = f"error: {str(e)}"
-    return {"status": "online", "database": db_status, "perfis": ["gestor", "vendedor", "faturista"]}
+    conn = get_db_conn()
+    cur = conn.cursor()
+    cur.execute("SELECT COUNT(*) AS users_cnt FROM users;")
+    u_cnt = cur.fetchone()["users_cnt"]
+    cur.execute("SELECT COUNT(*) AS deals_cnt FROM deals;")
+    d_cnt = cur.fetchone()["deals_cnt"]
+    cur.close(); conn.close()
+    return {"status": "online", "database": "Neon PostgreSQL Connected", "users": u_cnt, "deals": d_cnt}
 
 @app.post("/api/auth/login")
 def login(payload: LoginRequest):
     email_clean = payload.email.lower().strip()
-    user_record = None
-
-    try:
-        conn = get_db_conn()
-        if conn:
-            cur = conn.cursor()
-            cur.execute(
-                "SELECT id::text, tenant_id::text, nome, email, senha_hash, perfil FROM users WHERE LOWER(email) = %s AND ativo = TRUE LIMIT 1;",
-                (email_clean,)
-            )
-            user_record = cur.fetchone()
-            cur.close()
-            conn.close()
-    except Exception:
-        user_record = None
-
-    if not user_record:
-        user_record = FALLBACK_USERS.get(email_clean)
+    conn = get_db_conn()
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT id::text, tenant_id::text, nome, email, senha_hash, perfil FROM users WHERE LOWER(email) = %s AND ativo = TRUE LIMIT 1;",
+        (email_clean,)
+    )
+    user_record = cur.fetchone()
+    cur.close(); conn.close()
 
     if not user_record or user_record["senha_hash"] != payload.senha:
         raise HTTPException(status_code=401, detail="E-mail ou senha inválidos")
 
-    exp = datetime.now(timezone.utc) + timedelta(hours=12)
-    token = jwt.encode(
-        {
-            "sub": str(user_record["id"]),
-            "tenant_id": str(user_record["tenant_id"]),
-            "nome": user_record["nome"],
-            "email": user_record["email"],
-            "perfil": user_record["perfil"],
-            "exp": exp
-        },
-        SECRET_KEY,
-        algorithm=ALGORITHM
-    )
+    token = jwt.encode({
+        "sub": str(user_record["id"]),
+        "tenant_id": str(user_record["tenant_id"]),
+        "nome": user_record["nome"],
+        "email": user_record["email"],
+        "perfil": user_record["perfil"],
+        "exp": datetime.now(timezone.utc) + timedelta(hours=12)
+    }, SECRET_KEY, algorithm=ALGORITHM)
+
     return {
         "access_token": token,
-        "token_type": "bearer",
         "user": {
             "id": str(user_record["id"]),
             "nome": user_record["nome"],
@@ -167,27 +176,380 @@ def login(payload: LoginRequest):
         }
     }
 
-@app.get("/api/faturamento/fila")
-def listar_fila_faturamento(user: dict = Depends(require_roles(["faturista", "gestor", "vendedor"]))):
+# ==============================================================================
+# USUÁRIOS / EQUIPE
+# ==============================================================================
+@app.get("/api/admin/users")
+def listar_usuarios(user: dict = Depends(require_roles(["admin", "gestor"]))):
+    conn = get_db_conn()
+    cur = conn.cursor()
+    cur.execute("SELECT id::text, nome, email, perfil, meta_mensal, comissao_percent, ativo FROM users WHERE tenant_id = %s ORDER BY nome;", (user["tenant_id"],))
+    rows = cur.fetchall()
+    cur.close(); conn.close()
+    return rows
+
+@app.post("/api/admin/users")
+def criar_usuario(payload: UserCreateRequest, user: dict = Depends(require_roles(["admin", "gestor"]))):
+    if payload.perfil not in ("admin", "gestor", "vendedor", "faturista"):
+        raise HTTPException(status_code=400, detail="Perfil inválido")
+    conn = get_db_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            INSERT INTO users (tenant_id, nome, email, senha_hash, perfil, meta_mensal, comissao_percent)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING id::text, nome, email, perfil, meta_mensal, comissao_percent;
+        """, (user["tenant_id"], payload.nome, payload.email.lower().strip(), payload.senha, payload.perfil, payload.meta_mensal, payload.comissao_percent))
+        novo = cur.fetchone()
+        conn.commit()
+        return novo
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        cur.close(); conn.close()
+
+# ==============================================================================
+# PRODUTOS (CATÁLOGO)
+# ==============================================================================
+@app.get("/api/products")
+def listar_produtos(user: dict = Depends(get_current_user)):
+    conn = get_db_conn()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT id::text, sku, nome, categoria, peso_liquido_kg, preco_b2c, preco_b2b,
+               custo_unitario, registro_anvisa, upsell_sku, cross_sell_skus
+        FROM products WHERE tenant_id = %s AND ativo = TRUE ORDER BY nome;
+    """, (user["tenant_id"],))
+    rows = cur.fetchall()
+    cur.close(); conn.close()
+    return rows
+
+@app.post("/api/products")
+def criar_produto(payload: ProductCreateRequest, user: dict = Depends(require_roles(["admin", "gestor"]))):
+    conn = get_db_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            INSERT INTO products (tenant_id, sku, nome, categoria, peso_liquido_kg, preco_b2c, preco_b2b, custo_unitario, registro_anvisa, upsell_sku, cross_sell_skus)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+            RETURNING id::text, sku, nome, categoria, peso_liquido_kg, preco_b2c, preco_b2b, registro_anvisa;
+        """, (user["tenant_id"], payload.sku.upper().strip(), payload.nome, payload.categoria, payload.peso_liquido_kg, payload.preco_b2c, payload.preco_b2b, payload.custo_unitario, payload.registro_anvisa, payload.upsell_sku, json.dumps(payload.cross_sell_skus)))
+        novo = cur.fetchone()
+        conn.commit()
+        return novo
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        cur.close(); conn.close()
+
+# ==============================================================================
+# CLIENTES / CONTAS & GERAÇÃO AUTOMÁTICA DE DEAL NO FUNIL
+# ==============================================================================
+@app.get("/api/accounts")
+def listar_clientes(user: dict = Depends(get_current_user)):
+    conn = get_db_conn()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT id::text, tipo_cliente, estagio_relacionamento, origem_captacao, nome_contato,
+               empresa_clinica, documento_cro_cnpj, whatsapp, cidade, uf, impressoras_3d, consumo_estimado_kg_mes
+        FROM accounts WHERE tenant_id = %s ORDER BY criado_em DESC;
+    """, (user["tenant_id"],))
+    rows = cur.fetchall()
+    cur.close(); conn.close()
+    return rows
+
+@app.post("/api/accounts")
+def criar_cliente_e_lead(payload: AccountCreateRequest, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
+    conn = get_db_conn()
+    cur = conn.cursor()
+    try:
+        owner_id = resolve_valid_user_id(cur, user["tenant_id"], user["sub"])
+        estagio_rel = "PROSPECT" if payload.criar_deal_automatico else "CLIENTE_ATIVO"
+
+        cur.execute("""
+            INSERT INTO accounts (
+                tenant_id, owner_id, tipo_cliente, estagio_relacionamento, origem_captacao,
+                nome_contato, empresa_clinica, documento_cro_cnpj, whatsapp, email,
+                cidade, uf, impressoras_3d, aplicacoes_principais, consumo_estimado_kg_mes
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s::jsonb, %s)
+            RETURNING id::text, tipo_cliente, nome_contato, empresa_clinica, documento_cro_cnpj, whatsapp, cidade, uf;
+        """, (
+            user["tenant_id"], owner_id, payload.tipo_cliente, estagio_rel, payload.origem_captacao,
+            payload.nome_contato, payload.empresa_clinica, payload.documento_cro_cnpj, payload.whatsapp, payload.email,
+            payload.cidade, payload.uf, json.dumps([payload.impressora_3d]), json.dumps([payload.aplicacao_principal]),
+            payload.consumo_estimado_kg_mes
+        ))
+        conta = cur.fetchone()
+
+        deal_criado = None
+        if payload.criar_deal_automatico:
+            preco_ref = 149.0 if payload.tipo_cliente == "B2B" else 189.0
+            valor_est = round(float(payload.consumo_estimado_kg_mes) * preco_ref, 2)
+            etapa_inicial = "QUALIFICACAO_TECNICA" if payload.impressora_3d else "NOVO_LEAD"
+            titulo_deal = f"{payload.empresa_clinica} ({payload.consumo_estimado_kg_mes}kg/mês)"
+
+            cur.execute("""
+                INSERT INTO deals (tenant_id, account_id, user_id, titulo, etapa, valor_estimado, probabilidade)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                RETURNING id::text, titulo, etapa, valor_estimado;
+            """, (user["tenant_id"], conta["id"], owner_id, titulo_deal, etapa_inicial, valor_est, PROB_ETAPA[etapa_inicial]))
+            deal_criado = cur.fetchone()
+
+            cur.execute("""
+                INSERT INTO automation_logs (tenant_id, deal_id, evento_gatilho, etapa_anterior, etapa_nova)
+                VALUES (%s, %s, %s, NULL, %s);
+            """, (user["tenant_id"], deal_criado["id"], f"Captação ({payload.origem_captacao}) com impressora {payload.impressora_3d}", etapa_inicial))
+
+        conn.commit()
+        return {"account": conta, "deal": deal_criado}
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        cur.close(); conn.close()
+
+# ==============================================================================
+# FUNIL KANBAN (DEALS) + EVOLUÇÃO AUTOMÁTICA + DISPARO PARA FATURAMENTO
+# ==============================================================================
+@app.get("/api/deals")
+def listar_deals(user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
+    conn = get_db_conn()
+    cur = conn.cursor()
+    query = """
+        SELECT d.id::text, d.titulo, d.etapa, d.valor_estimado, d.probabilidade,
+               d.concorrente_citado, d.preco_concorrente_kg, d.atualizado_em,
+               a.id::text AS account_id, a.tipo_cliente, a.nome_contato, a.empresa_clinica,
+               a.documento_cro_cnpj, a.whatsapp, a.impressoras_3d, a.origem_captacao,
+               u.nome AS vendedor_nome
+        FROM deals d
+        JOIN accounts a ON a.id = d.account_id
+        JOIN users u ON u.id = d.user_id
+        WHERE d.tenant_id = %s
+    """
+    params = [user["tenant_id"]]
     if user["perfil"] == "vendedor":
-        primeiro_nome = user["nome"].split()[0]
-        return [p for p in MOCK_BILLING_QUEUE if primeiro_nome in p["vendedor"]]
-    return MOCK_BILLING_QUEUE
+        query += " AND d.user_id::text = %s"
+        params.append(user["sub"])
+    query += " ORDER BY d.atualizado_em DESC;"
+
+    cur.execute(query, tuple(params))
+    rows = cur.fetchall()
+    cur.close(); conn.close()
+    return rows
+
+@app.patch("/api/deals/{deal_id}/etapa")
+def atualizar_etapa_deal(deal_id: str, payload: DealStageUpdateRequest, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
+    if payload.etapa not in PROB_ETAPA:
+        raise HTTPException(status_code=400, detail="Etapa inválida")
+
+    conn = get_db_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            SELECT d.id::text, d.etapa, d.valor_estimado, d.account_id::text, d.user_id::text, a.empresa_clinica
+            FROM deals d
+            JOIN accounts a ON a.id = d.account_id
+            WHERE d.id = %s AND d.tenant_id = %s;
+        """, (deal_id, user["tenant_id"]))
+        deal = cur.fetchone()
+        if not deal:
+            raise HTTPException(status_code=404, detail="Deal não encontrado")
+
+        etapa_ant = deal["etapa"]
+        nova_prob = PROB_ETAPA[payload.etapa]
+
+        cur.execute("""
+            UPDATE deals
+            SET etapa = %s, probabilidade = %s, motivo_perda = COALESCE(%s, motivo_perda),
+                concorrente_citado = COALESCE(%s, concorrente_citado),
+                preco_concorrente_kg = COALESCE(%s, preco_concorrente_kg),
+                atualizado_em = NOW()
+            WHERE id = %s;
+        """, (payload.etapa, nova_prob, payload.motivo_perda, payload.concorrente_citado, payload.preco_concorrente_kg, deal_id))
+
+        cur.execute("""
+            INSERT INTO automation_logs (tenant_id, deal_id, evento_gatilho, etapa_anterior, etapa_nova)
+            VALUES (%s, %s, %s, %s, %s);
+        """, (user["tenant_id"], deal_id, payload.evento_gatilho, etapa_ant, payload.etapa))
+
+        billing_created = None
+        if payload.etapa == "FECHADO_GANHO" and etapa_ant != "FECHADO_GANHO":
+            cur.execute("""
+                UPDATE accounts
+                SET estagio_relacionamento = 'CLIENTE_ATIVO', ultima_compra_em = NOW()
+                WHERE id = %s;
+            """, (deal["account_id"],))
+
+            cur.execute("SELECT id::text FROM budgets WHERE deal_id = %s ORDER BY criado_em DESC LIMIT 1;", (deal_id,))
+            bud = cur.fetchone()
+            budget_id = bud["id"] if bud else None
+
+            cur.execute("""
+                INSERT INTO billing_orders (
+                    tenant_id, deal_id, budget_id, account_id, vendedor_id,
+                    status_faturamento, valor_faturado
+                )
+                VALUES (%s, %s, %s, %s, %s, 'AGUARDANDO_CONFERENCIA', %s)
+                RETURNING id::text, status_faturamento, valor_faturado;
+            """, (user["tenant_id"], deal_id, budget_id, deal["account_id"], deal["user_id"], deal["valor_estimado"]))
+            billing_created = cur.fetchone()
+
+        conn.commit()
+        return {"deal_id": deal_id, "etapa_anterior": etapa_ant, "etapa_nova": payload.etapa, "billing_order": billing_created}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        cur.close(); conn.close()
+
+# ==============================================================================
+# GERADOR DE BUDGET (SIMULAÇÃO + GRAVAÇÃO NA TABELA BUDGETS + AVANÇO DE DEAL)
+# ==============================================================================
+@app.post("/api/budgets")
+def criar_budget_persistido(payload: BudgetCreateRequest, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
+    conn = get_db_conn()
+    cur = conn.cursor()
+    try:
+        cur.execute("""
+            SELECT sku, nome, peso_liquido_kg, preco_b2c, preco_b2b, upsell_sku, cross_sell_skus
+            FROM products WHERE tenant_id = %s AND ativo = TRUE;
+        """, (user["tenant_id"],))
+        prods = cur.fetchall()
+        catalogo_dict = {p["sku"]: dict(p) for p in prods}
+
+        itens_list = [i.model_dump() for i in payload.itens if i.quantidade > 0]
+        if not itens_list:
+            raise HTTPException(status_code=400, detail="Selecione ao menos 1 item com quantidade maior que zero.")
+
+        calculo = calcular_budget_inteligente(payload.tipo_cliente, itens_list, catalogo_dict)
+        subtotal = calculo["subtotal"]
+        desc_extra = min(30.0, max(0.0, payload.desconto_extra_percent))
+        valor_final = round(subtotal * (1 - desc_extra / 100.0), 2)
+        codigo_bud = f"Q3D-{datetime.now().strftime('%y%m%d%H%M')}"
+        validade = date.today() + timedelta(days=7)
+
+        cur.execute("""
+            INSERT INTO budgets (tenant_id, deal_id, codigo_budget, itens, desconto_percent, frete, valor_total, status, validade_ate)
+            VALUES (%s, %s, %s, %s::jsonb, %s, 0.00, %s, 'ENVIADO', %s)
+            RETURNING id::text, codigo_budget, valor_total, status;
+        """, (user["tenant_id"], payload.deal_id, codigo_bud, json.dumps(calculo["itens"]), desc_extra, valor_final, validade))
+        budget_salvo = cur.fetchone()
+
+        # Evolui automaticamente o Deal para BUDGET_ENVIADO e atualiza valor_estimado
+        cur.execute("SELECT etapa FROM deals WHERE id = %s;", (payload.deal_id,))
+        d_row = cur.fetchone()
+        etapa_ant = d_row["etapa"] if d_row else "QUALIFICACAO_TECNICA"
+
+        cur.execute("""
+            UPDATE deals
+            SET etapa = 'BUDGET_ENVIADO', probabilidade = 65, valor_estimado = %s, atualizado_em = NOW()
+            WHERE id = %s;
+        """, (valor_final, payload.deal_id))
+
+        cur.execute("""
+            INSERT INTO automation_logs (tenant_id, deal_id, evento_gatilho, etapa_anterior, etapa_nova)
+            VALUES (%s, %s, %s, %s, 'BUDGET_ENVIADO');
+        """, (user["tenant_id"], payload.deal_id, f"Budget {codigo_bud} gerado (R$ {valor_final:.2f})", etapa_ant))
+
+        conn.commit()
+        return {
+            "budget": budget_salvo,
+            "calculo": calculo,
+            "valor_final": valor_final
+        }
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        cur.close(); conn.close()
+
+@app.get("/api/budgets")
+def listar_budgets(user: dict = Depends(get_current_user)):
+    conn = get_db_conn()
+    cur = conn.cursor()
+    cur.execute("""
+        SELECT b.id::text, b.codigo_budget, b.itens, b.desconto_percent, b.valor_total, b.status, b.criado_em,
+               a.empresa_clinica, a.tipo_cliente, d.titulo AS deal_titulo
+        FROM budgets b
+        JOIN deals d ON d.id = b.deal_id
+        JOIN accounts a ON a.id = d.account_id
+        WHERE b.tenant_id = %s
+        ORDER BY b.criado_em DESC LIMIT 20;
+    """, (user["tenant_id"],))
+    rows = cur.fetchall()
+    cur.close(); conn.close()
+    return rows
+
+# ==============================================================================
+# FILA DE FATURAMENTO (BILLING_ORDERS REAL NO NEON)
+# ==============================================================================
+@app.get("/api/faturamento/fila")
+def listar_fila_faturamento(user: dict = Depends(require_roles(["admin", "faturista", "gestor", "vendedor"]))):
+    conn = get_db_conn()
+    cur = conn.cursor()
+    query = """
+        SELECT bo.id::text, bo.status_faturamento, bo.numero_nfe, bo.codigo_rastreio,
+               bo.observacao_faturista, bo.valor_faturado, bo.criado_em, bo.faturado_em,
+               a.empresa_clinica AS empresa, a.documento_cro_cnpj AS documento, a.tipo_cliente AS tipo,
+               a.whatsapp, u.nome AS vendedor, d.titulo AS deal_titulo,
+               b.codigo_budget, b.itens AS budget_itens
+        FROM billing_orders bo
+        JOIN accounts a ON a.id = bo.account_id
+        JOIN users u ON u.id = bo.vendedor_id
+        JOIN deals d ON d.id = bo.deal_id
+        LEFT JOIN budgets b ON b.id = bo.budget_id
+        WHERE bo.tenant_id = %s
+    """
+    params = [user["tenant_id"]]
+    if user["perfil"] == "vendedor":
+        query += " AND bo.vendedor_id::text = %s"
+        params.append(user["sub"])
+    query += " ORDER BY bo.criado_em DESC;"
+
+    cur.execute(query, tuple(params))
+    rows = cur.fetchall()
+    cur.close(); conn.close()
+    return rows
 
 @app.patch("/api/faturamento/{order_id}")
-def atualizar_faturamento(
-    order_id: str,
-    payload: FaturamentoUpdateRequest,
-    user: dict = Depends(require_roles(["faturista", "gestor"]))
-):
-    for item in MOCK_BILLING_QUEUE:
-        if item["id"] == order_id:
-            item["status_faturamento"] = payload.status_faturamento
-            if payload.numero_nfe:
-                item["numero_nfe"] = payload.numero_nfe
-            if payload.codigo_rastreio:
-                item["codigo_rastreio"] = payload.codigo_rastreio
-            if payload.observacao_faturista:
-                item["observacao_faturista"] = payload.observacao_faturista
-            return {"message": "Ordem de faturamento atualizada", "order": item}
-    raise HTTPException(status_code=404, detail="Ordem não encontrada")
+def atualizar_faturamento(order_id: str, payload: FaturamentoUpdateRequest, user: dict = Depends(require_roles(["admin", "faturista", "gestor"]))):
+    conn = get_db_conn()
+    cur = conn.cursor()
+    try:
+        fat_id = resolve_valid_user_id(cur, user["tenant_id"], user["sub"])
+        cur.execute("""
+            UPDATE billing_orders
+            SET status_faturamento = %s,
+                numero_nfe = COALESCE(%s, numero_nfe),
+                codigo_rastreio = COALESCE(%s, codigo_rastreio),
+                observacao_faturista = COALESCE(%s, observacao_faturista),
+                faturista_id = %s,
+                faturado_em = CASE WHEN %s IN ('NFE_EMITIDA', 'DESPACHADO_LOGISTICA') THEN NOW() ELSE faturado_em END
+            WHERE id = %s AND tenant_id = %s
+            RETURNING id::text, status_faturamento, numero_nfe, codigo_rastreio;
+        """, (
+            payload.status_faturamento, payload.numero_nfe, payload.codigo_rastreio,
+            payload.observacao_faturista, fat_id, payload.status_faturamento, order_id, user["tenant_id"]
+        ))
+        updated = cur.fetchone()
+        if not updated:
+            raise HTTPException(status_code=404, detail="Ordem de faturamento não encontrada")
+        conn.commit()
+        return {"message": "Faturamento atualizado no banco", "order": updated}
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    finally:
+        cur.close(); conn.close()
