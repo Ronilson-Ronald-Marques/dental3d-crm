@@ -1,16 +1,17 @@
-import os, json, uuid
+import os, json, uuid, traceback
 from datetime import datetime, timedelta, timezone, date
-from typing import List, Optional, Dict, Any
+from typing import List, Optional
 import psycopg2
 from psycopg2.extras import RealDictCursor
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import jwt, JWTError
 from pydantic import BaseModel
 from api.services.budget_engine import calcular_budget_inteligente, calcular_indice_posicionamento
 
-app = FastAPI(title="Dental3D CRM API - Full PostgreSQL", version="2.0.0")
+app = FastAPI(title="Dental3D CRM API - Full PostgreSQL", version="2.0.1")
 
 app.add_middleware(
     CORSMiddleware,
@@ -19,8 +20,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Garante que NENHUM erro interno devolva texto plano ("Internal Server Error")
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": f"Erro interno na API: {str(exc)}",
+            "type": type(exc).__name__,
+            "path": request.url.path
+        }
+    )
+
 SECRET_KEY = os.getenv("JWT_SECRET", "quantum3d-dental-crm-secret-2026")
-DATABASE_URL = os.getenv("DATABASE_URL")
 DEFAULT_TENANT = "11111111-1111-1111-1111-111111111111"
 ALGORITHM = "HS256"
 security = HTTPBearer()
@@ -35,10 +47,25 @@ PROB_ETAPA = {
     "FECHADO_PERDIDO": 0
 }
 
+def get_db_url() -> str:
+    raw = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or ""
+    # Limpa eventuais aspas ou prefixo 'psql ' colados por engano
+    cleaned = raw.strip().strip("'").strip('"')
+    if cleaned.startswith("psql "):
+        cleaned = cleaned[5:].strip().strip("'").strip('"')
+    return cleaned
+
 def get_db_conn():
-    if not DATABASE_URL:
-        raise HTTPException(status_code=500, detail="DATABASE_URL não configurada no ambiente.")
-    return psycopg2.connect(DATABASE_URL, cursor_factory=RealDictCursor)
+    db_url = get_db_url()
+    if not db_url:
+        raise HTTPException(
+            status_code=500,
+            detail="Variável DATABASE_URL não encontrada na Vercel. Configure em Settings -> Environment Variables e faça Redeploy."
+        )
+    try:
+        return psycopg2.connect(db_url, cursor_factory=RealDictCursor, connect_timeout=8)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Falha ao conectar no PostgreSQL Neon: {str(e)}")
 
 def resolve_valid_user_id(cur, tenant_id: str, sub_id: str) -> str:
     try:
@@ -176,9 +203,6 @@ def login(payload: LoginRequest):
         }
     }
 
-# ==============================================================================
-# USUÁRIOS / EQUIPE
-# ==============================================================================
 @app.get("/api/admin/users")
 def listar_usuarios(user: dict = Depends(require_roles(["admin", "gestor"]))):
     conn = get_db_conn()
@@ -209,9 +233,6 @@ def criar_usuario(payload: UserCreateRequest, user: dict = Depends(require_roles
     finally:
         cur.close(); conn.close()
 
-# ==============================================================================
-# PRODUTOS (CATÁLOGO)
-# ==============================================================================
 @app.get("/api/products")
 def listar_produtos(user: dict = Depends(get_current_user)):
     conn = get_db_conn()
@@ -244,9 +265,6 @@ def criar_produto(payload: ProductCreateRequest, user: dict = Depends(require_ro
     finally:
         cur.close(); conn.close()
 
-# ==============================================================================
-# CLIENTES / CONTAS & GERAÇÃO AUTOMÁTICA DE DEAL NO FUNIL
-# ==============================================================================
 @app.get("/api/accounts")
 def listar_clientes(user: dict = Depends(get_current_user)):
     conn = get_db_conn()
@@ -311,9 +329,6 @@ def criar_cliente_e_lead(payload: AccountCreateRequest, user: dict = Depends(req
     finally:
         cur.close(); conn.close()
 
-# ==============================================================================
-# FUNIL KANBAN (DEALS) + EVOLUÇÃO AUTOMÁTICA + DISPARO PARA FATURAMENTO
-# ==============================================================================
 @app.get("/api/deals")
 def listar_deals(user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
     conn = get_db_conn()
@@ -377,21 +392,13 @@ def atualizar_etapa_deal(deal_id: str, payload: DealStageUpdateRequest, user: di
 
         billing_created = None
         if payload.etapa == "FECHADO_GANHO" and etapa_ant != "FECHADO_GANHO":
-            cur.execute("""
-                UPDATE accounts
-                SET estagio_relacionamento = 'CLIENTE_ATIVO', ultima_compra_em = NOW()
-                WHERE id = %s;
-            """, (deal["account_id"],))
-
+            cur.execute("UPDATE accounts SET estagio_relacionamento = 'CLIENTE_ATIVO', ultima_compra_em = NOW() WHERE id = %s;", (deal["account_id"],))
             cur.execute("SELECT id::text FROM budgets WHERE deal_id = %s ORDER BY criado_em DESC LIMIT 1;", (deal_id,))
             bud = cur.fetchone()
             budget_id = bud["id"] if bud else None
 
             cur.execute("""
-                INSERT INTO billing_orders (
-                    tenant_id, deal_id, budget_id, account_id, vendedor_id,
-                    status_faturamento, valor_faturado
-                )
+                INSERT INTO billing_orders (tenant_id, deal_id, budget_id, account_id, vendedor_id, status_faturamento, valor_faturado)
                 VALUES (%s, %s, %s, %s, %s, 'AGUARDANDO_CONFERENCIA', %s)
                 RETURNING id::text, status_faturamento, valor_faturado;
             """, (user["tenant_id"], deal_id, budget_id, deal["account_id"], deal["user_id"], deal["valor_estimado"]))
@@ -408,9 +415,6 @@ def atualizar_etapa_deal(deal_id: str, payload: DealStageUpdateRequest, user: di
     finally:
         cur.close(); conn.close()
 
-# ==============================================================================
-# GERADOR DE BUDGET (SIMULAÇÃO + GRAVAÇÃO NA TABELA BUDGETS + AVANÇO DE DEAL)
-# ==============================================================================
 @app.post("/api/budgets")
 def criar_budget_persistido(payload: BudgetCreateRequest, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
     conn = get_db_conn()
@@ -441,7 +445,6 @@ def criar_budget_persistido(payload: BudgetCreateRequest, user: dict = Depends(r
         """, (user["tenant_id"], payload.deal_id, codigo_bud, json.dumps(calculo["itens"]), desc_extra, valor_final, validade))
         budget_salvo = cur.fetchone()
 
-        # Evolui automaticamente o Deal para BUDGET_ENVIADO e atualiza valor_estimado
         cur.execute("SELECT etapa FROM deals WHERE id = %s;", (payload.deal_id,))
         d_row = cur.fetchone()
         etapa_ant = d_row["etapa"] if d_row else "QUALIFICACAO_TECNICA"
@@ -458,11 +461,7 @@ def criar_budget_persistido(payload: BudgetCreateRequest, user: dict = Depends(r
         """, (user["tenant_id"], payload.deal_id, f"Budget {codigo_bud} gerado (R$ {valor_final:.2f})", etapa_ant))
 
         conn.commit()
-        return {
-            "budget": budget_salvo,
-            "calculo": calculo,
-            "valor_final": valor_final
-        }
+        return {"budget": budget_salvo, "calculo": calculo, "valor_final": valor_final}
     except HTTPException:
         conn.rollback()
         raise
@@ -489,9 +488,6 @@ def listar_budgets(user: dict = Depends(get_current_user)):
     cur.close(); conn.close()
     return rows
 
-# ==============================================================================
-# FILA DE FATURAMENTO (BILLING_ORDERS REAL NO NEON)
-# ==============================================================================
 @app.get("/api/faturamento/fila")
 def listar_fila_faturamento(user: dict = Depends(require_roles(["admin", "faturista", "gestor", "vendedor"]))):
     conn = get_db_conn()

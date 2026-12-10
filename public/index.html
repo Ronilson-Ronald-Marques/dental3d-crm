@@ -14,19 +14,19 @@
         <i class="fa-solid fa-cube text-xl"></i>
       </div>
       <h1 class="text-xl font-bold mt-3">Dental3D CRM</h1>
-      <p class="text-xs text-slate-400 mt-1">Acesso Segmentado por Perfil • Tenant: <strong class="text-cyan-400">Quantum 3D</strong></p>
+      <p class="text-xs text-slate-400 mt-1">Plataforma Multi-Tenant • Caso de Uso: <strong class="text-cyan-400">Quantum 3D</strong></p>
     </div>
 
-    <form id="login-form" onsubmit="fazerLogin(event)" class="space-y-4 text-xs">
+    <form onsubmit="fazerLogin(event)" class="space-y-4 text-xs">
       <div>
         <label class="block text-slate-400 mb-1">E-mail Corporativo</label>
-        <input id="email" type="email" required placeholder="seu.email@quantum3d.com.br" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white" />
+        <input id="email" type="email" required placeholder="admin@quantum3d.com.br" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white" />
       </div>
       <div>
         <label class="block text-slate-400 mb-1">Senha</label>
         <input id="senha" type="password" required placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white" />
       </div>
-      <p id="login-erro" class="text-red-400 hidden"></p>
+      <div id="login-erro" class="p-3 rounded-xl bg-red-950/70 border border-red-500/40 text-red-300 hidden break-words"></div>
       <button type="submit" class="w-full py-3 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-xl transition">
         Entrar no Sistema
       </button>
@@ -34,7 +34,10 @@
 
     <div class="pt-4 border-t border-slate-800 space-y-2">
       <p class="text-[11px] text-slate-400 text-center">Acesso Rápido por Perfil (Quantum 3D):</p>
-      <div class="grid grid-cols-3 gap-2 text-[11px]">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+        <button onclick="loginRapido('admin@quantum3d.com.br', '123')" class="p-2.5 bg-slate-950 hover:bg-slate-800 border border-amber-500/50 rounded-lg text-amber-300 font-semibold transition">
+          <i class="fa-solid fa-shield-halved block mb-1"></i>Admin
+        </button>
         <button onclick="loginRapido('gestor@quantum3d.com.br', '123')" class="p-2.5 bg-slate-950 hover:bg-slate-800 border border-indigo-500/40 rounded-lg text-indigo-300 font-semibold transition">
           <i class="fa-solid fa-chart-line block mb-1"></i>Gestor
         </button>
@@ -54,15 +57,10 @@
       document.getElementById('senha').value = senha;
       await executarAutenticacao(email, senha);
     }
-
     async function fazerLogin(e) {
       e.preventDefault();
-      await executarAutenticacao(
-        document.getElementById('email').value,
-        document.getElementById('senha').value
-      );
+      await executarAutenticacao(document.getElementById('email').value, document.getElementById('senha').value);
     }
-
     async function executarAutenticacao(email, senha) {
       const erroEl = document.getElementById('login-erro');
       erroEl.classList.add('hidden');
@@ -72,8 +70,14 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, senha })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || 'Falha no login');
+        const rawText = await res.text();
+        let data;
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          throw new Error(`HTTP ${res.status}: ${rawText.slice(0, 180)}`);
+        }
+        if (!res.ok) throw new Error(data.detail || `Erro HTTP ${res.status}`);
 
         localStorage.setItem('dental3d_token', data.access_token);
         localStorage.setItem('dental3d_user', JSON.stringify(data.user));
