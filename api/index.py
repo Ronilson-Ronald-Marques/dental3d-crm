@@ -148,6 +148,22 @@ def resolve_valid_user_id(conn, tenant_id: str, candidate_id: Optional[str]) -> 
         raise HTTPException(status_code=400, detail="Nenhum usuário ativo encontrado no tenant.")
     return res[0][0]
 
+_deals_seq_checked = False
+
+def ensure_deals_numero_unico(conn):
+    global _deals_seq_checked
+    if _deals_seq_checked:
+        return
+    try:
+        conn.run("CREATE SEQUENCE IF NOT EXISTS seq_oportunidade_numero START WITH 1001 INCREMENT BY 1;")
+        conn.run("ALTER TABLE deals ADD COLUMN IF NOT EXISTS numero_oportunidade BIGINT;")
+        conn.run("ALTER TABLE deals ALTER COLUMN numero_oportunidade SET DEFAULT nextval('seq_oportunidade_numero');")
+        conn.run("UPDATE deals SET numero_oportunidade = nextval('seq_oportunidade_numero') WHERE numero_oportunidade IS NULL;")
+        conn.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_deals_numero_oportunidade ON deals(numero_oportunidade);")
+    except Exception:
+        pass
+    _deals_seq_checked = True
+
 _auditoria_schema_checked = False
 
 def registrar_auditoria(conn, tenant_id: str, deal_id: str, evento: str, etapa_ant: Optional[str], etapa_nova: str):
@@ -583,6 +599,7 @@ def listar_clientes(user: dict = Depends(get_current_user)):
 @app.post("/api/accounts")
 def criar_cliente_com_fluxo(payload: AccountCreateRequest, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
     conn = get_db()
+    ensure_deals_numero_unico(conn)
     try:
         candidato_owner = payload.owner_id or (user["sub"] if user["perfil"] == "vendedor" else None)
         owner_id = resolve_valid_user_id(conn, user["tenant_id"], candidato_owner)
@@ -622,7 +639,7 @@ def criar_cliente_com_fluxo(payload: AccountCreateRequest, user: dict = Depends(
         d_rows = conn.run("""
             INSERT INTO deals (tenant_id, account_id, user_id, titulo, etapa, valor_estimado, probabilidade)
             VALUES (:tid, :aid, :uid, :tit, :et, :val, :prob)
-            RETURNING id::text, titulo, etapa, valor_estimado::float;
+            RETURNING id::text, COALESCE(numero_oportunidade, 0)::int AS numero_oportunidade, ('#OP-' || COALESCE(numero_oportunidade::text, LEFT(id::text, 6))) AS codigo_oportunidade, titulo, etapa, valor_estimado::float;
         """, tid=user["tenant_id"], aid=conta["id"], uid=owner_id, tit=titulo_deal, et=etapa_inicial_deal,
              val=valor_est, prob=PROB_ETAPA[etapa_inicial_deal])
         deal_criado = rows_to_dicts(conn, d_rows)[0]
@@ -699,6 +716,7 @@ def editar_cliente_e_reatribuir(account_id: str, payload: AccountUpdateRequest, 
 @app.post("/api/accounts/{account_id}/nova-oportunidade-base")
 def criar_oportunidade_cliente_base(account_id: str, payload: NovaOportunidadeBaseRequest, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
     conn = get_db()
+    ensure_deals_numero_unico(conn)
     acc_rows = conn.run("""
         SELECT id::text, owner_id::text, tipo_cliente, estagio_relacionamento, empresa_clinica,
                consumo_estimado_kg_mes::float
@@ -718,7 +736,7 @@ def criar_oportunidade_cliente_base(account_id: str, payload: NovaOportunidadeBa
     d_rows = conn.run("""
         INSERT INTO deals (tenant_id, account_id, user_id, titulo, etapa, valor_estimado, probabilidade)
         VALUES (:tid, :aid, :uid, :tit, :et, :val, :prob)
-        RETURNING id::text, titulo, etapa, valor_estimado::float;
+        RETURNING id::text, COALESCE(numero_oportunidade, 0)::int AS numero_oportunidade, ('#OP-' || COALESCE(numero_oportunidade::text, LEFT(id::text, 6))) AS codigo_oportunidade, titulo, etapa, valor_estimado::float;
     """, tid=user["tenant_id"], aid=account_id, uid=owner_id, tit=titulo, et=etapa_base, val=valor_est, prob=PROB_ETAPA[etapa_base])
     deal = rows_to_dicts(conn, d_rows)[0]
 
@@ -735,8 +753,9 @@ def criar_oportunidade_cliente_base(account_id: str, payload: NovaOportunidadeBa
 @app.get("/api/deals")
 def listar_deals(user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
     conn = get_db()
+    ensure_deals_numero_unico(conn)
     rows = conn.run("""
-        SELECT d.id::text, d.titulo, d.etapa, d.valor_estimado::float, d.probabilidade,
+        SELECT d.id::text, COALESCE(d.numero_oportunidade, 0)::int AS numero_oportunidade, ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade, d.titulo, d.etapa, d.valor_estimado::float, d.probabilidade,
                d.motivo_perda, d.concorrente_citado, d.preco_concorrente_kg::float,
                a.id::text AS account_id, a.tipo_cliente, a.estagio_relacionamento,
                a.nome_contato, a.empresa_clinica, a.documento_cro_cnpj, a.whatsapp,
@@ -933,16 +952,35 @@ def listar_budgets(user: dict = Depends(get_current_user)):
 @app.get("/api/faturamento/fila")
 def listar_fila_faturamento(user: dict = Depends(require_roles(["admin", "faturista", "gestor", "vendedor"]))):
     conn = get_db()
-    rows = conn.run("""
-        SELECT bo.id::text, bo.status_faturamento, bo.numero_nfe, bo.codigo_rastreio,
-               bo.valor_faturado::float, a.empresa_clinica AS empresa, a.documento_cro_cnpj AS documento,
-               a.tipo_cliente AS tipo, u.nome AS vendedor, b.codigo_budget
-        FROM billing_orders bo
-        JOIN accounts a ON a.id = bo.account_id
-        JOIN users u ON u.id = bo.vendedor_id
-        LEFT JOIN budgets b ON b.id = bo.budget_id
-        WHERE bo.tenant_id = :tid ORDER BY bo.criado_em DESC;
-    """, tid=user["tenant_id"])
+    ensure_deals_numero_unico(conn)
+    if user["perfil"] == "vendedor":
+        rows = conn.run("""
+            SELECT bo.id::text, bo.status_faturamento, bo.numero_nfe, bo.codigo_rastreio,
+                   bo.valor_faturado::float, a.empresa_clinica AS empresa, a.documento_cro_cnpj AS documento,
+                   a.tipo_cliente AS tipo, u.nome AS vendedor, b.codigo_budget,
+                   (''#OP-'' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade
+            FROM billing_orders bo
+            JOIN accounts a ON a.id = bo.account_id
+            JOIN users u ON u.id = bo.vendedor_id
+            LEFT JOIN deals d ON d.id = bo.deal_id
+            LEFT JOIN budgets b ON b.id = bo.budget_id
+            WHERE bo.tenant_id = :tid AND bo.vendedor_id = :uid
+            ORDER BY bo.criado_em DESC;
+        """, tid=user["tenant_id"], uid=user["sub"])
+    else:
+        rows = conn.run("""
+            SELECT bo.id::text, bo.status_faturamento, bo.numero_nfe, bo.codigo_rastreio,
+                   bo.valor_faturado::float, a.empresa_clinica AS empresa, a.documento_cro_cnpj AS documento,
+                   a.tipo_cliente AS tipo, u.nome AS vendedor, b.codigo_budget,
+                   (''#OP-'' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade
+            FROM billing_orders bo
+            JOIN accounts a ON a.id = bo.account_id
+            JOIN users u ON u.id = bo.vendedor_id
+            LEFT JOIN deals d ON d.id = bo.deal_id
+            LEFT JOIN budgets b ON b.id = bo.budget_id
+            WHERE bo.tenant_id = :tid
+            ORDER BY bo.criado_em DESC;
+        """, tid=user["tenant_id"])
     return rows_to_dicts(conn, rows)
 
 @app.patch("/api/faturamento/{order_id}")

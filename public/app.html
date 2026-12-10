@@ -1103,9 +1103,11 @@
                       <div class="p-2 rounded bg-slate-900/70 border border-slate-800/80 space-y-1 text-[10px]">
                         <p class="font-bold text-slate-400 uppercase">Oportunidades Vinculadas (${opsCliente.length}):</p>
                         ${opsCliente.map(op => `
-                          <div class="flex items-center justify-between gap-1 bg-slate-950 px-2 py-1 rounded border border-slate-800">
-                            <span class="truncate text-slate-300" title="${op.titulo}">${op.etapa} • <strong class="text-emerald-400">${fmtBRL(op.valor_estimado)}</strong></span>
-                            <button onclick="excluirDealDeQualquerVisao('${op.id}', '${c.empresa_clinica.replace(/'/g, "\\'")}')" title="Excluir Oportunidade" class="text-slate-400 hover:text-red-400 px-1 shrink-0 transition">
+                          <div class="flex items-center justify-between gap-1 bg-slate-950 px-2 py-1.5 rounded border border-slate-800">
+                            <span class="truncate text-slate-300" title="${op.titulo}">
+                              <strong class="text-cyan-400 font-mono">${op.codigo_oportunidade || '#OP'}</strong> • ${op.etapa} • <strong class="text-emerald-400">${fmtBRL(op.valor_estimado)}</strong>
+                            </span>
+                            <button onclick="excluirDealDeQualquerVisao('${op.id}', '${c.empresa_clinica.replace(/'/g, "\\'")}')" title="Excluir Oportunidade ${op.codigo_oportunidade || ''}" class="px-1.5 py-0.5 rounded bg-red-500/15 hover:bg-red-600 text-red-500 hover:text-white shrink-0 transition">
                               <i class="fa-solid fa-trash-can"></i>
                             </button>
                           </div>
@@ -1274,7 +1276,7 @@
         body: JSON.stringify({ account_id: accountId })
       });
       if (res.ok) {
-        showToast(`Nova oportunidade aberta para "${empresa}" direto na etapa de Orçamento!`);
+        const opData = await res.json(); showToast(`Oportunidade ${opData.codigo_oportunidade || ""} aberta para "${empresa}" direto em Orçamento!`);
         switchTab('kanban');
       }
     }
@@ -1315,7 +1317,10 @@
               return `
                 <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl space-y-1.5 text-xs">
                   <div class="flex justify-between items-center gap-1">
-                    ${badgeConta}
+                    <div class="flex items-center gap-1">
+                      <span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono text-[9px] font-bold">${c.codigo_oportunidade || '#OP'}</span>
+                      ${badgeConta}
+                    </div>
                     <span class="text-[10px] text-slate-400 truncate"><i class="fa-solid fa-user-tie mr-0.5"></i>${c.vendedor_nome.split(' ')[0]}</span>
                   </div>
                   <p class="font-bold text-white">${c.empresa_clinica}</p>
@@ -1447,7 +1452,7 @@
       const sel = document.getElementById('budget-deal-select');
       sel.innerHTML = '<option value="">Selecione uma Oportunidade...</option>' +
         dealsCache.filter(d => !['FECHADO_GANHO', 'FECHADO_PERDIDO'].includes(d.etapa)).map(d =>
-          `<option value="${d.id}" data-tipo="${d.tipo_cliente}">${d.empresa_clinica} (${d.tipo_cliente} • ${d.vendedor_nome.split(' ')[0]})</option>`
+          `<option value="${d.id}" data-tipo="${d.tipo_cliente}">${d.codigo_oportunidade || '#OP'} — ${d.empresa_clinica} (${d.tipo_cliente} • ${d.vendedor_nome.split(' ')[0]})</option>`
         ).join('');
       catalogoCache.forEach((p, idx) => { if (budgetQuantidades[p.sku] === undefined) budgetQuantidades[p.sku] = idx === 0 ? 3 : 0; });
       renderBudgetItems();
@@ -1524,7 +1529,7 @@
       container.innerHTML = fila.length ? fila.map(item => `
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 text-xs">
           <div class="flex items-center justify-between">
-            <span class="font-bold text-cyan-400">${item.tipo} • ${item.codigo_budget || 'Venda Direta'}</span>
+            <span class="font-bold text-cyan-400"><span class="font-mono text-amber-300">${item.codigo_oportunidade || '#OP'}</span> • ${item.tipo} • ${item.codigo_budget || 'Venda Direta'}</span>
             <span class="px-2.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold text-[10px]">${item.status_faturamento}</span>
           </div>
           <div>
