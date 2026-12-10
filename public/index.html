@@ -3,17 +3,86 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dental3D CRM — Quantum 3D</title>
+  <title>Login — Dental3D CRM | Quantum 3D</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
 </head>
-<body class="bg-slate-950 text-slate-100 flex items-center justify-center min-h-screen">
-  <div class="max-w-lg p-8 bg-slate-900 border border-slate-800 rounded-2xl shadow-xl text-center">
-    <span class="px-3 py-1 text-xs font-semibold bg-cyan-500/10 text-cyan-400 rounded-full">SaaS Multi-Tenant • Caso de Uso: Quantum 3D</span>
-    <h1 class="text-2xl font-bold mt-4">Dental3D CRM</h1>
-    <p class="text-slate-400 text-sm mt-2">Infraestrutura FastAPI + Vercel inicializada com sucesso.</p>
-    <a href="/app.html" class="inline-block mt-6 px-5 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white font-medium rounded-lg text-sm transition">
-      Testar API Health Check
-    </a>
+<body class="bg-slate-950 text-slate-100 flex items-center justify-center min-h-screen p-4">
+  <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl space-y-6">
+    <div class="text-center">
+      <div class="w-12 h-12 rounded-xl bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400 mx-auto">
+        <i class="fa-solid fa-cube text-xl"></i>
+      </div>
+      <h1 class="text-xl font-bold mt-3">Dental3D CRM</h1>
+      <p class="text-xs text-slate-400 mt-1">Acesso Segmentado por Perfil • Tenant: <strong class="text-cyan-400">Quantum 3D</strong></p>
+    </div>
+
+    <form id="login-form" onsubmit="fazerLogin(event)" class="space-y-4 text-xs">
+      <div>
+        <label class="block text-slate-400 mb-1">E-mail Corporativo</label>
+        <input id="email" type="email" required placeholder="seu.email@quantum3d.com.br" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white" />
+      </div>
+      <div>
+        <label class="block text-slate-400 mb-1">Senha</label>
+        <input id="senha" type="password" required placeholder="••••••••" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-white" />
+      </div>
+      <p id="login-erro" class="text-red-400 hidden"></p>
+      <button type="submit" class="w-full py-3 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-xl transition">
+        Entrar no Sistema
+      </button>
+    </form>
+
+    <div class="pt-4 border-t border-slate-800 space-y-2">
+      <p class="text-[11px] text-slate-400 text-center">Acesso Rápido por Perfil (Quantum 3D):</p>
+      <div class="grid grid-cols-3 gap-2 text-[11px]">
+        <button onclick="loginRapido('gestor@quantum3d.com.br', '123')" class="p-2.5 bg-slate-950 hover:bg-slate-800 border border-indigo-500/40 rounded-lg text-indigo-300 font-semibold transition">
+          <i class="fa-solid fa-chart-line block mb-1"></i>Gestor
+        </button>
+        <button onclick="loginRapido('vendedor@quantum3d.com.br', '123')" class="p-2.5 bg-slate-950 hover:bg-slate-800 border border-cyan-500/40 rounded-lg text-cyan-300 font-semibold transition">
+          <i class="fa-solid fa-bullseye block mb-1"></i>Vendedor
+        </button>
+        <button onclick="loginRapido('faturista@quantum3d.com.br', '123')" class="p-2.5 bg-slate-950 hover:bg-slate-800 border border-emerald-500/40 rounded-lg text-emerald-300 font-semibold transition">
+          <i class="fa-solid fa-file-invoice block mb-1"></i>Faturista
+        </button>
+      </div>
+    </div>
   </div>
+
+  <script>
+    async function loginRapido(email, senha) {
+      document.getElementById('email').value = email;
+      document.getElementById('senha').value = senha;
+      await executarAutenticacao(email, senha);
+    }
+
+    async function fazerLogin(e) {
+      e.preventDefault();
+      await executarAutenticacao(
+        document.getElementById('email').value,
+        document.getElementById('senha').value
+      );
+    }
+
+    async function executarAutenticacao(email, senha) {
+      const erroEl = document.getElementById('login-erro');
+      erroEl.classList.add('hidden');
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, senha })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || 'Falha no login');
+
+        localStorage.setItem('dental3d_token', data.access_token);
+        localStorage.setItem('dental3d_user', JSON.stringify(data.user));
+        window.location.href = '/app.html';
+      } catch (err) {
+        erroEl.innerText = err.message;
+        erroEl.classList.remove('hidden');
+      }
+    }
+  </script>
 </body>
 </html>
