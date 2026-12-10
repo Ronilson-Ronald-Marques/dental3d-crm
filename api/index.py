@@ -1,3 +1,155 @@
+def ensure_schema_and_seed(conn):
+    ddl_statements = [
+        '''CREATE TABLE IF NOT EXISTS tenants (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            nome_fantasia VARCHAR(150) NOT NULL,
+            razao_social VARCHAR(200),
+            cnpj VARCHAR(18) UNIQUE NOT NULL,
+            whatsapp_phone_id VARCHAR(100),
+            whatsapp_token TEXT,
+            ativo BOOLEAN DEFAULT TRUE,
+            criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+        );''',
+        '''CREATE TABLE IF NOT EXISTS users (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+            nome VARCHAR(120) NOT NULL,
+            email VARCHAR(150) UNIQUE NOT NULL,
+            senha_hash TEXT NOT NULL,
+            perfil VARCHAR(20) NOT NULL CHECK (perfil IN ('admin', 'gestor', 'vendedor', 'faturista')),
+            meta_mensal NUMERIC(12, 2) DEFAULT 0.00,
+            comissao_percent NUMERIC(5, 2) DEFAULT 3.00,
+            ativo BOOLEAN DEFAULT TRUE
+        );''',
+        '''CREATE TABLE IF NOT EXISTS accounts (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+            owner_id UUID REFERENCES users(id),
+            tipo_cliente VARCHAR(10) NOT NULL CHECK (tipo_cliente IN ('B2B', 'B2C')),
+            estagio_relacionamento VARCHAR(20) NOT NULL CHECK (estagio_relacionamento IN ('LEAD', 'PROSPECT', 'CLIENTE_ATIVO', 'INATIVO')),
+            origem_captacao VARCHAR(50) DEFAULT 'WHATSAPP_DIRETO',
+            campanha_utm VARCHAR(100),
+            score_qualificacao INTEGER DEFAULT 10,
+            nome_contato VARCHAR(150) NOT NULL,
+            empresa_clinica VARCHAR(200),
+            documento_cro_cnpj VARCHAR(25),
+            inscricao_estadual VARCHAR(30),
+            cep VARCHAR(12),
+            endereco_fiscal TEXT,
+            condicao_pagamento_padrao VARCHAR(50) DEFAULT 'PIX / Boleto 28d',
+            whatsapp VARCHAR(25) NOT NULL,
+            email VARCHAR(150),
+            cidade VARCHAR(100),
+            uf CHAR(2),
+            impressoras_3d JSONB DEFAULT '[]',
+            aplicacoes_principais JSONB DEFAULT '[]',
+            consumo_estimado_kg_mes NUMERIC(8, 2) DEFAULT 1.00,
+            ciclo_recompra_dias INTEGER DEFAULT 30,
+            ultima_compra_em TIMESTAMP WITH TIME ZONE,
+            criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+        );''',
+        '''CREATE TABLE IF NOT EXISTS products (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+            sku VARCHAR(50) NOT NULL,
+            nome VARCHAR(150) NOT NULL,
+            categoria VARCHAR(50) NOT NULL,
+            lavavel_agua BOOLEAN DEFAULT TRUE,
+            peso_liquido_kg NUMERIC(6, 3) NOT NULL,
+            preco_b2c NUMERIC(10, 2) NOT NULL,
+            preco_b2b NUMERIC(10, 2) NOT NULL,
+            custo_unitario NUMERIC(10, 2) NOT NULL,
+            registro_anvisa VARCHAR(50),
+            url_parametros_cura TEXT,
+            cross_sell_skus JSONB DEFAULT '[]',
+            upsell_sku VARCHAR(50),
+            ativo BOOLEAN DEFAULT TRUE,
+            UNIQUE(tenant_id, sku)
+        );''',
+        '''CREATE TABLE IF NOT EXISTS deals (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+            account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+            user_id UUID NOT NULL REFERENCES users(id),
+            titulo VARCHAR(200) NOT NULL,
+            etapa VARCHAR(30) NOT NULL CHECK (etapa IN (
+                'NOVO_LEAD', 'QUALIFICACAO_TECNICA', 'AMOSTRA_CALIBRACAO',
+                'BUDGET_ENVIADO', 'NEGOCIACAO', 'FECHADO_GANHO', 'FECHADO_PERDIDO'
+            )),
+            valor_estimado NUMERIC(12, 2) DEFAULT 0.00,
+            probabilidade INTEGER DEFAULT 20,
+            motivo_perda VARCHAR(100),
+            concorrente_citado VARCHAR(100),
+            preco_concorrente_kg NUMERIC(10, 2),
+            previsao_fechamento DATE,
+            atualizado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+        );''',
+        '''CREATE TABLE IF NOT EXISTS budgets (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+            deal_id UUID NOT NULL REFERENCES deals(id) ON DELETE CASCADE,
+            codigo_budget VARCHAR(30) NOT NULL,
+            itens JSONB NOT NULL,
+            desconto_percent NUMERIC(5, 2) DEFAULT 0.00,
+            frete NUMERIC(10, 2) DEFAULT 0.00,
+            valor_total NUMERIC(12, 2) NOT NULL,
+            status VARCHAR(20) DEFAULT 'ENVIADO' CHECK (status IN ('RASCUNHO', 'ENVIADO', 'APROVADO', 'RECUSADO')),
+            validade_ate DATE,
+            criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+        );''',
+        '''CREATE TABLE IF NOT EXISTS billing_orders (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+            deal_id UUID NOT NULL REFERENCES deals(id) ON DELETE CASCADE,
+            budget_id UUID REFERENCES budgets(id),
+            account_id UUID NOT NULL REFERENCES accounts(id),
+            vendedor_id UUID NOT NULL REFERENCES users(id),
+            faturista_id UUID REFERENCES users(id),
+            status_faturamento VARCHAR(30) NOT NULL DEFAULT 'AGUARDANDO_CONFERENCIA',
+            numero_nfe VARCHAR(30),
+            chave_acesso_nfe VARCHAR(44),
+            codigo_rastreio VARCHAR(60),
+            observacao_faturista TEXT,
+            valor_faturado NUMERIC(12, 2) NOT NULL,
+            criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+            faturado_em TIMESTAMP WITH TIME ZONE
+        );''',
+        '''CREATE TABLE IF NOT EXISTS whatsapp_messages (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+            account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+            direcao VARCHAR(10) NOT NULL CHECK (direcao IN ('INBOUND', 'OUTBOUND')),
+            conteudo TEXT NOT NULL,
+            template_utilizado VARCHAR(80),
+            wa_message_id VARCHAR(120),
+            enviado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+        );''',
+        '''CREATE TABLE IF NOT EXISTS automation_logs (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+            deal_id UUID NOT NULL REFERENCES deals(id) ON DELETE CASCADE,
+            evento_gatilho VARCHAR(80) NOT NULL,
+            etapa_anterior VARCHAR(30),
+            etapa_nova VARCHAR(30) NOT NULL,
+            executado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+        );''',
+        '''INSERT INTO tenants (id, nome_fantasia, razao_social, cnpj)
+           VALUES ('11111111-1111-1111-1111-111111111111', 'Quantum 3D', 'Quantum 3D Materiais Odontológicos Ltda', '45.123.456/0001-89')
+           ON CONFLICT (cnpj) DO NOTHING;''',
+        '''INSERT INTO users (tenant_id, nome, email, senha_hash, perfil, meta_mensal) VALUES
+           ('11111111-1111-1111-1111-111111111111', 'Ronilson Marques (Admin)', 'admin@quantum3d.com.br', '123', 'admin', 0.00),
+           ('11111111-1111-1111-1111-111111111111', 'Carlos Eduardo (Gestor)', 'gestor@quantum3d.com.br', '123', 'gestor', 250000.00),
+           ('11111111-1111-1111-1111-111111111111', 'Fernanda Alves (Consultora)', 'vendedor@quantum3d.com.br', '123', 'vendedor', 90000.00),
+           ('11111111-1111-1111-1111-111111111111', 'Roberto Lima (Faturamento)', 'faturista@quantum3d.com.br', '123', 'faturista', 0.00)
+           ON CONFLICT (email) DO NOTHING;''',
+        '''INSERT INTO products (tenant_id, sku, nome, categoria, peso_liquido_kg, preco_b2c, preco_b2b, custo_unitario, registro_anvisa, upsell_sku, cross_sell_skus) VALUES
+           ('11111111-1111-1111-1111-111111111111', 'Q3D-MOD-1KG', 'Resina Lavável Modelos Odontológicos 1kg', 'RESINA_MODELO', 1.000, 189.00, 149.00, 72.00, '80123450001', 'Q3D-MOD-5KG', '["Q3D-GUIA-500G", "Q3D-FEP-PRO"]'),
+           ('11111111-1111-1111-1111-111111111111', 'Q3D-MOD-5KG', 'Bombona Resina Lavável Modelos 5kg', 'RESINA_MODELO', 5.000, 820.00, 640.00, 310.00, '80123450001', NULL, '["Q3D-GUIA-500G"]'),
+           ('11111111-1111-1111-1111-111111111111', 'Q3D-GUIA-500G', 'Resina Biocompatível Guia Cirúrgico 500g', 'RESINA_BIOCOMPATIVEL', 0.500, 245.00, 195.00, 88.00, '80123450002', NULL, '["Q3D-PROV-A2"]')
+           ON CONFLICT (tenant_id, sku) DO NOTHING;'''
+    ]
+    for stmt in ddl_statements:
+        conn.run(stmt)
 import os, json, uuid, traceback
 from datetime import datetime, timedelta, timezone, date
 from typing import List, Optional
@@ -550,162 +702,12 @@ def atualizar_faturamento(order_id: str, payload: FaturamentoUpdateRequest, user
     finally:
         cur.close(); conn.close()
 
+
 @app.get("/api/setup-db")
 def setup_database():
     conn = get_db()
     try:
-        ddl_statements = [
-            'CREATE EXTENSION IF NOT EXISTS "uuid-ossp";',
-            '''CREATE TABLE IF NOT EXISTS tenants (
-                id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                nome_fantasia VARCHAR(150) NOT NULL,
-                razao_social VARCHAR(200),
-                cnpj VARCHAR(18) UNIQUE NOT NULL,
-                whatsapp_phone_id VARCHAR(100),
-                whatsapp_token TEXT,
-                ativo BOOLEAN DEFAULT TRUE,
-                criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-            );''',
-            '''CREATE TABLE IF NOT EXISTS users (
-                id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-                nome VARCHAR(120) NOT NULL,
-                email VARCHAR(150) UNIQUE NOT NULL,
-                senha_hash TEXT NOT NULL,
-                perfil VARCHAR(20) NOT NULL CHECK (perfil IN ('admin', 'gestor', 'vendedor', 'faturista')),
-                meta_mensal NUMERIC(12, 2) DEFAULT 0.00,
-                comissao_percent NUMERIC(5, 2) DEFAULT 3.00,
-                ativo BOOLEAN DEFAULT TRUE
-            );''',
-            '''CREATE TABLE IF NOT EXISTS accounts (
-                id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-                owner_id UUID REFERENCES users(id),
-                tipo_cliente VARCHAR(10) NOT NULL CHECK (tipo_cliente IN ('B2B', 'B2C')),
-                estagio_relacionamento VARCHAR(20) NOT NULL CHECK (estagio_relacionamento IN ('LEAD', 'PROSPECT', 'CLIENTE_ATIVO', 'INATIVO')),
-                origem_captacao VARCHAR(50) DEFAULT 'WHATSAPP_DIRETO',
-                campanha_utm VARCHAR(100),
-                score_qualificacao INTEGER DEFAULT 10,
-                nome_contato VARCHAR(150) NOT NULL,
-                empresa_clinica VARCHAR(200),
-                documento_cro_cnpj VARCHAR(25),
-                inscricao_estadual VARCHAR(30),
-                cep VARCHAR(12),
-                endereco_fiscal TEXT,
-                condicao_pagamento_padrao VARCHAR(50) DEFAULT 'PIX / Boleto 28d',
-                whatsapp VARCHAR(25) NOT NULL,
-                email VARCHAR(150),
-                cidade VARCHAR(100),
-                uf CHAR(2),
-                impressoras_3d JSONB DEFAULT '[]',
-                aplicacoes_principais JSONB DEFAULT '[]',
-                consumo_estimado_kg_mes NUMERIC(8, 2) DEFAULT 1.00,
-                ciclo_recompra_dias INTEGER DEFAULT 30,
-                ultima_compra_em TIMESTAMP WITH TIME ZONE,
-                criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-            );''',
-            '''CREATE TABLE IF NOT EXISTS products (
-                id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-                sku VARCHAR(50) NOT NULL,
-                nome VARCHAR(150) NOT NULL,
-                categoria VARCHAR(50) NOT NULL,
-                lavavel_agua BOOLEAN DEFAULT TRUE,
-                peso_liquido_kg NUMERIC(6, 3) NOT NULL,
-                preco_b2c NUMERIC(10, 2) NOT NULL,
-                preco_b2b NUMERIC(10, 2) NOT NULL,
-                custo_unitario NUMERIC(10, 2) NOT NULL,
-                registro_anvisa VARCHAR(50),
-                url_parametros_cura TEXT,
-                cross_sell_skus JSONB DEFAULT '[]',
-                upsell_sku VARCHAR(50),
-                ativo BOOLEAN DEFAULT TRUE,
-                UNIQUE(tenant_id, sku)
-            );''',
-            '''CREATE TABLE IF NOT EXISTS deals (
-                id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-                account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-                user_id UUID NOT NULL REFERENCES users(id),
-                titulo VARCHAR(200) NOT NULL,
-                etapa VARCHAR(30) NOT NULL CHECK (etapa IN (
-                    'NOVO_LEAD', 'QUALIFICACAO_TECNICA', 'AMOSTRA_CALIBRACAO',
-                    'BUDGET_ENVIADO', 'NEGOCIACAO', 'FECHADO_GANHO', 'FECHADO_PERDIDO'
-                )),
-                valor_estimado NUMERIC(12, 2) DEFAULT 0.00,
-                probabilidade INTEGER DEFAULT 20,
-                motivo_perda VARCHAR(100),
-                concorrente_citado VARCHAR(100),
-                preco_concorrente_kg NUMERIC(10, 2),
-                previsao_fechamento DATE,
-                atualizado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-            );''',
-            '''CREATE TABLE IF NOT EXISTS budgets (
-                id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-                deal_id UUID NOT NULL REFERENCES deals(id) ON DELETE CASCADE,
-                codigo_budget VARCHAR(30) NOT NULL,
-                itens JSONB NOT NULL,
-                desconto_percent NUMERIC(5, 2) DEFAULT 0.00,
-                frete NUMERIC(10, 2) DEFAULT 0.00,
-                valor_total NUMERIC(12, 2) NOT NULL,
-                status VARCHAR(20) DEFAULT 'ENVIADO' CHECK (status IN ('RASCUNHO', 'ENVIADO', 'APROVADO', 'RECUSADO')),
-                validade_ate DATE,
-                criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-            );''',
-            '''CREATE TABLE IF NOT EXISTS billing_orders (
-                id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-                deal_id UUID NOT NULL REFERENCES deals(id) ON DELETE CASCADE,
-                budget_id UUID REFERENCES budgets(id),
-                account_id UUID NOT NULL REFERENCES accounts(id),
-                vendedor_id UUID NOT NULL REFERENCES users(id),
-                faturista_id UUID REFERENCES users(id),
-                status_faturamento VARCHAR(30) NOT NULL DEFAULT 'AGUARDANDO_CONFERENCIA',
-                numero_nfe VARCHAR(30),
-                chave_acesso_nfe VARCHAR(44),
-                codigo_rastreio VARCHAR(60),
-                observacao_faturista TEXT,
-                valor_faturado NUMERIC(12, 2) NOT NULL,
-                criado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-                faturado_em TIMESTAMP WITH TIME ZONE
-            );''',
-            '''CREATE TABLE IF NOT EXISTS whatsapp_messages (
-                id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-                account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-                direcao VARCHAR(10) NOT NULL CHECK (direcao IN ('INBOUND', 'OUTBOUND')),
-                conteudo TEXT NOT NULL,
-                template_utilizado VARCHAR(80),
-                wa_message_id VARCHAR(120),
-                enviado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-            );''',
-            '''CREATE TABLE IF NOT EXISTS automation_logs (
-                id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-                tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-                deal_id UUID NOT NULL REFERENCES deals(id) ON DELETE CASCADE,
-                evento_gatilho VARCHAR(80) NOT NULL,
-                etapa_anterior VARCHAR(30),
-                etapa_nova VARCHAR(30) NOT NULL,
-                executado_em TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-            );''',
-            '''INSERT INTO tenants (id, nome_fantasia, razao_social, cnpj)
-               VALUES ('11111111-1111-1111-1111-111111111111', 'Quantum 3D', 'Quantum 3D Materiais Odontológicos Ltda', '45.123.456/0001-89')
-               ON CONFLICT (cnpj) DO NOTHING;''',
-            '''INSERT INTO users (tenant_id, nome, email, senha_hash, perfil, meta_mensal) VALUES
-               ('11111111-1111-1111-1111-111111111111', 'Ronilson Marques (Admin)', 'admin@quantum3d.com.br', '123', 'admin', 0.00),
-               ('11111111-1111-1111-1111-111111111111', 'Carlos Eduardo (Gestor)', 'gestor@quantum3d.com.br', '123', 'gestor', 250000.00),
-               ('11111111-1111-1111-1111-111111111111', 'Fernanda Alves (Consultora)', 'vendedor@quantum3d.com.br', '123', 'vendedor', 90000.00),
-               ('11111111-1111-1111-1111-111111111111', 'Roberto Lima (Faturamento)', 'faturista@quantum3d.com.br', '123', 'faturista', 0.00)
-               ON CONFLICT (email) DO NOTHING;''',
-            '''INSERT INTO products (tenant_id, sku, nome, categoria, peso_liquido_kg, preco_b2c, preco_b2b, custo_unitario, registro_anvisa, upsell_sku, cross_sell_skus) VALUES
-               ('11111111-1111-1111-1111-111111111111', 'Q3D-MOD-1KG', 'Resina Lavável Modelos Odontológicos 1kg', 'RESINA_MODELO', 1.000, 189.00, 149.00, 72.00, '80123450001', 'Q3D-MOD-5KG', '["Q3D-GUIA-500G", "Q3D-FEP-PRO"]'),
-               ('11111111-1111-1111-1111-111111111111', 'Q3D-MOD-5KG', 'Bombona Resina Lavável Modelos 5kg', 'RESINA_MODELO', 5.000, 820.00, 640.00, 310.00, '80123450001', NULL, '["Q3D-GUIA-500G"]'),
-               ('11111111-1111-1111-1111-111111111111', 'Q3D-GUIA-500G', 'Resina Biocompatível Guia Cirúrgico 500g', 'RESINA_BIOCOMPATIVEL', 0.500, 245.00, 195.00, 88.00, '80123450002', NULL, '["Q3D-PROV-A2"]')
-               ON CONFLICT (tenant_id, sku) DO NOTHING;'''
-        ]
-        for stmt in ddl_statements:
-            conn.run(stmt)
-        return {"status": "ok", "message": "Tabelas e dados iniciais da Quantum 3D criados com sucesso no banco conectado!"}
+        ensure_schema_and_seed(conn)
+        return {"status": "ok", "message": "Tabelas e seed Quantum 3D criados com sucesso!"}
     finally:
         conn.close()
