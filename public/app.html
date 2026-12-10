@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dental3D CRM — Quantum 3D | Ciclo de Vida & Governança</title>
+  <title>Dental3D CRM — Quantum 3D | Gestão Comercial Real</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
@@ -27,7 +27,7 @@
           <span class="font-bold text-base">Dental3D CRM</span>
           <span class="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-medium">Quantum 3D</span>
         </div>
-        <p class="text-[11px] text-slate-400">Aquisição & Expansão de Base</p>
+        <p class="text-[11px] text-slate-400">Dados Reais • Neon PostgreSQL</p>
       </div>
     </div>
 
@@ -69,29 +69,84 @@
     </div>
   </header>
 
+  <!-- MODAL DE EDIÇÃO DE CLIENTE & REATRIBUIÇÃO DE VENDEDOR -->
+  <div id="modal-editar-cliente" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-cyan-500/40 rounded-2xl max-w-lg w-full p-6 space-y-4 text-xs">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 class="text-base font-bold text-white"><i class="fa-solid fa-user-pen text-cyan-400 mr-1.5"></i>Editar Cliente & Reatribuir Carteira</h3>
+        <button onclick="fecharModalEdicaoCliente()" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark text-base"></i></button>
+      </div>
+      <form onsubmit="salvarEdicaoCliente(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <input type="hidden" id="edit-cli-id" />
+        <div class="sm:col-span-2">
+          <label class="block text-amber-300 font-semibold mb-1">Vendedor Responsável (Transferência de Carteira) *</label>
+          <select id="edit-cli-vendedor" required class="w-full bg-slate-950 border border-amber-500/50 text-white rounded-lg px-3 py-2"></select>
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Classificação da Conta *</label>
+          <select id="edit-cli-estagio" class="w-full bg-slate-950 border border-slate-700 text-white rounded-lg px-3 py-2">
+            <option value="LEAD">Novo Lead</option>
+            <option value="PROSPECT">Prospect Qualificado</option>
+            <option value="CLIENTE_ATIVO">Cliente Base (Ativo)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Segmento *</label>
+          <select id="edit-cli-tipo" class="w-full bg-slate-950 border border-slate-700 text-white rounded-lg px-3 py-2">
+            <option value="B2B">B2B — Laboratório / Clínica</option>
+            <option value="B2C">B2C — Cirurgião-Dentista</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-slate-400 mb-1">Razão Social / Clínica *</label>
+          <input id="edit-cli-empresa" required type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Nome do Contato *</label>
+          <input id="edit-cli-contato" required type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">CNPJ ou CRO *</label>
+          <input id="edit-cli-doc" required type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">WhatsApp *</label>
+          <input id="edit-cli-whatsapp" required type="text" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
+        </div>
+        <div>
+          <label class="block text-slate-400 mb-1">Consumo Estimado (kg/mês)</label>
+          <input id="edit-cli-consumo" type="number" step="0.5" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
+        </div>
+        <div class="sm:col-span-2 flex justify-end gap-2 pt-3 border-t border-slate-800">
+          <button type="button" onclick="fecharModalEdicaoCliente()" class="px-4 py-2 bg-slate-800 rounded-lg">Cancelar</button>
+          <button type="submit" class="px-5 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-lg">Salvar Alterações</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- MODAL DE OPORTUNIDADE PERDIDA -->
   <div id="modal-perda" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-red-500/40 rounded-2xl max-w-md w-full p-6 space-y-4 text-xs">
       <h3 class="text-base font-bold text-red-400"><i class="fa-solid fa-circle-xmark mr-1.5"></i>Registrar Oportunidade Perdida</h3>
-      <p class="text-slate-300">Informe o motivo e o concorrente para alimentar o Índice de Posicionamento e a auditoria do Gestor Comercial.</p>
       <input type="hidden" id="perda-deal-id" />
       <input type="hidden" id="perda-empresa" />
       <div>
-        <label class="block text-slate-400 mb-1">Motivo Principal da Perda *</label>
+        <label class="block text-slate-400 mb-1">Motivo Principal *</label>
         <select id="perda-motivo" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white">
           <option value="PRECO_ACIMA_CONCORRENTE">Preço/kg acima da concorrência</option>
-          <option value="PRAZO_ENTREGA_FRETE">Prazo de entrega ou custo de frete</option>
-          <option value="CALIBRACAO_IMPRESSORA">Dificuldade de calibração na impressora</option>
-          <option value="PROJETO_ADIADO">Cliente adiou compra / sem orçamento</option>
+          <option value="PRAZO_ENTREGA_FRETE">Prazo de entrega ou frete</option>
+          <option value="CALIBRACAO_IMPRESSORA">Calibração na impressora 3D</option>
+          <option value="PROJETO_ADIADO">Cliente adiou compra</option>
         </select>
       </div>
       <div>
         <label class="block text-slate-400 mb-1">Concorrente Citado</label>
-        <input id="perda-concorrente" type="text" placeholder="Ex.: Makertech / Yller / Anycubic" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
+        <input id="perda-concorrente" type="text" placeholder="Ex.: Makertech / Yller" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
       </div>
       <div>
-        <label class="block text-slate-400 mb-1">Preço/kg do Concorrente (R$)</label>
-        <input id="perda-preco" type="number" step="0.01" placeholder="Ex.: 129.00" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
+        <label class="block text-slate-400 mb-1">Preço/kg Concorrente (R$)</label>
+        <input id="perda-preco" type="number" step="0.01" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white" />
       </div>
       <div class="flex justify-end gap-2 pt-2">
         <button onclick="document.getElementById('modal-perda').classList.add('hidden')" class="px-4 py-2 bg-slate-800 rounded-lg">Cancelar</button>
@@ -101,7 +156,7 @@
   </div>
 
   <div id="automation-toast" class="fixed bottom-5 right-5 z-50 hidden max-w-md bg-slate-900 border border-cyan-500/50 shadow-2xl rounded-xl p-4">
-    <p class="text-xs font-bold text-cyan-400 uppercase">Automação & Auditoria Registrada</p>
+    <p class="text-xs font-bold text-cyan-400 uppercase">Atualização Sincronizada</p>
     <p id="toast-msg" class="text-sm text-slate-200 mt-0.5"></p>
   </div>
 
@@ -190,41 +245,103 @@
       </div>
     </section>
 
-    <!-- 1. GESTOR COMERCIAL: KPIs + TRILHA DE AUDITORIA EM TEMPO REAL -->
+    <!-- 1. GESTOR COMERCIAL: KPIs REAIS + RANKING + AUDITORIA -->
     <section id="view-dash-gestor" class="hidden space-y-6">
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Receita Faturada</p><h3 class="text-2xl font-bold text-white mt-1">R$ 248.900</h3></div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Forecast Ponderado</p><h3 class="text-2xl font-bold text-cyan-400 mt-1">R$ 312.500</h3></div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Posicionamento Mercado</p><h3 class="text-2xl font-bold text-emerald-400 mt-1">81,4 / 100</h3></div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Upsell & Cross-Sell</p><h3 class="text-2xl font-bold text-purple-400 mt-1">+27,8%</h3></div>
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-bold text-white">Painel Executivo & Governança Comercial (Dados Reais Neon)</h2>
+        <button onclick="carregarDashboardsReais(); carregarAuditoriaGestor();" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs">
+          <i class="fa-solid fa-rotate mr-1"></i> Atualizar Indicadores
+        </button>
       </div>
 
-      <!-- TRILHA DE AUDITORIA AUTOMÁTICA PARA INTERVENÇÃO DO GESTOR -->
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Receita Faturada (Pedidos)</p>
+          <h3 id="kpi-gestor-faturado" class="text-2xl font-bold text-emerald-400 mt-1">R$ 0,00</h3>
+          <p id="kpi-gestor-qtd-ped" class="text-[11px] text-slate-400 mt-1">0 pedidos no faturamento</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Forecast Ponderado (Funil)</p>
+          <h3 id="kpi-gestor-forecast" class="text-2xl font-bold text-cyan-400 mt-1">R$ 0,00</h3>
+          <p id="kpi-gestor-pipe-bruto" class="text-[11px] text-slate-400 mt-1">Pipeline bruto: R$ 0,00</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Taxa de Conversão (Ganho vs Perda)</p>
+          <h3 id="kpi-gestor-conversao" class="text-2xl font-bold text-white mt-1">0%</h3>
+          <p id="kpi-gestor-ganho-perda" class="text-[11px] text-slate-400 mt-1">0 ganhos • 0 perdidos</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Mix Pipeline (B2B vs B2C)</p>
+          <h3 id="kpi-gestor-b2b" class="text-lg font-bold text-purple-400 mt-1">B2B: R$ 0,00</h3>
+          <p id="kpi-gestor-b2c" class="text-xs text-slate-300 mt-1">B2C: R$ 0,00</p>
+        </div>
+      </div>
+
+      <!-- RANKING DE VENDEDORES & GRÁFICOS -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-3">
+          <h3 class="text-sm font-bold text-white"><i class="fa-solid fa-ranking-star text-amber-400 mr-1.5"></i>Performance por Vendedor Responsável</h3>
+          <div id="tabela-ranking-vendedores" class="space-y-2 text-xs"></div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <h3 class="text-sm font-bold text-white mb-2">Distribuição do Pipeline por Etapa (R$)</h3>
+          <canvas id="chartEtapasFunil" height="170"></canvas>
+        </div>
+      </div>
+
+      <!-- TRILHA DE AUDITORIA AUTOMÁTICA -->
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
         <div class="flex items-center justify-between">
           <div>
             <h3 class="text-base font-bold text-white"><i class="fa-solid fa-shield-halved text-amber-400 mr-1.5"></i>Auditoria Comercial & Rastreabilidade de Ações</h3>
-            <p class="text-xs text-slate-400">Registro automático de qualificações (Lead → Prospect), fechamentos (Prospect → Cliente Base), perdas e faturamentos.</p>
+            <p class="text-xs text-slate-400">Registro automático de cadastros, transferências de carteira, qualificações, fechamentos e perdas.</p>
           </div>
-          <button onclick="carregarAuditoriaGestor()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs">
-            <i class="fa-solid fa-rotate mr-1"></i> Atualizar Logs
-          </button>
         </div>
         <div id="lista-logs-auditoria" class="space-y-2 max-h-72 overflow-y-auto text-xs"></div>
       </div>
-
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><canvas id="chartReceitaCanal" height="180"></canvas></div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><canvas id="chartPosicionamento" height="180"></canvas></div>
-      </div>
     </section>
 
-    <!-- 2. DASHBOARD VENDEDOR -->
+    <!-- 2. DASHBOARD VENDEDOR (KPIs REAIS DO VENDEDOR LOGADO) -->
     <section id="view-dash-vendedor" class="hidden space-y-6">
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Meta Mensal</p><h3 class="text-2xl font-bold text-white mt-1">R$ 68.400 / 90k</h3></div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Comissão Projetada</p><h3 class="text-2xl font-bold text-emerald-400 mt-1">R$ 2.736</h3></div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl"><p class="text-xs text-slate-400">Alertas Recompra (Base)</p><h3 class="text-2xl font-bold text-amber-400 mt-1">6 Clientes</h3></div>
+      <div class="flex items-center justify-between">
+        <h2 class="text-base font-bold text-white">Meu Painel Comercial & Carteira Ativa</h2>
+        <button onclick="carregarDashboardsReais()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs">
+          <i class="fa-solid fa-rotate mr-1"></i> Atualizar Meus Dados
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Realizado vs. Meta Mensal</p>
+          <div class="flex items-baseline justify-between mt-1">
+            <h3 id="kpi-vend-realizado" class="text-xl font-bold text-white">R$ 0,00</h3>
+            <span id="kpi-vend-pct" class="text-xs font-bold text-cyan-400">0%</span>
+          </div>
+          <div class="w-full bg-slate-800 h-2 rounded-full mt-2.5 overflow-hidden">
+            <div id="kpi-vend-barra" class="bg-cyan-500 h-2 rounded-full transition-all" style="width: 0%"></div>
+          </div>
+          <p id="kpi-vend-meta-alvo" class="text-[11px] text-slate-400 mt-1.5">Meta: R$ 0,00</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Comissão Projetada</p>
+          <h3 id="kpi-vend-comissao" class="text-2xl font-bold text-emerald-400 mt-1">R$ 0,00</h3>
+          <p id="kpi-vend-com-pct" class="text-[11px] text-slate-400 mt-1">Taxa base: 3%</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Meu Pipeline em Negociação</p>
+          <h3 id="kpi-vend-pipeline" class="text-2xl font-bold text-cyan-400 mt-1">R$ 0,00</h3>
+          <p id="kpi-vend-abertos" class="text-[11px] text-slate-400 mt-1">0 oportunidades abertas</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Contas Sob Minha Gestão</p>
+          <h3 id="kpi-vend-contas" class="text-2xl font-bold text-amber-400 mt-1">0 Clientes</h3>
+          <p class="text-[11px] text-slate-400 mt-1">Base Ativa + Prospects</p>
+        </div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
+        <h3 class="text-sm font-bold text-white"><i class="fa-solid fa-star text-amber-400 mr-1.5"></i>Minha Carteira Prioritária (Ação Rápida)</h3>
+        <div id="lista-carteira-vendedor" class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs"></div>
       </div>
     </section>
 
@@ -264,14 +381,13 @@
       </div>
     </section>
 
-    <!-- 4. CLIENTES & LEADS (IDENTIFICA VENDEDOR + FLUXO NOVO vs BASE) -->
+    <!-- 4. CLIENTES & LEADS (CADASTRO, EDIÇÃO E REATRIBUIÇÃO DE VENDEDOR) -->
     <section id="view-clientes" class="hidden space-y-6">
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
         <div>
           <h2 class="text-base font-bold text-white"><i class="fa-solid fa-address-book text-cyan-400 mr-1.5"></i>Cadastro de Clientes & Leads (Com Vendedor Responsável)</h2>
           <p class="text-xs text-slate-400">
-            <strong>Cliente Novo:</strong> Inicia em <em>Novo Lead</em> $\rightarrow$ <em>Qualificação Técnica (vira Prospect)</em> $\rightarrow$ <em>Amostra</em> $\rightarrow$ <em>Orçamento</em> $\rightarrow$ <em>Negociação</em> $\rightarrow$ <em>Venda Fechada (vira Cliente Base)</em>.<br/>
-            <strong>Cliente Base:</strong> Inicia direto em <em>Nova Oportunidade $\rightarrow$ Orçamento $\rightarrow$ Negociação $\rightarrow$ Venda Fechada</em>.
+            Cadastre novos leads ou clientes base vinculados a um vendedor. Você pode editar os dados ou transferir a carteira a qualquer momento.
           </p>
         </div>
 
@@ -324,18 +440,18 @@
         </form>
 
         <div class="pt-4 border-t border-slate-800">
-          <h3 class="text-xs font-bold text-slate-300 mb-3">Base de Clientes & Prospects (Com Histórico de Vendedor)</h3>
+          <h3 class="text-xs font-bold text-slate-300 mb-3">Base de Clientes & Prospects (Clique em Editar para alterar dados ou reatribuir vendedor)</h3>
           <div id="lista-clientes-db" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"></div>
         </div>
       </div>
     </section>
 
-    <!-- 5. FUNIL KANBAN (COM GANHO E OPORTUNIDADE PERDIDA) -->
+    <!-- 5. FUNIL KANBAN -->
     <section id="view-kanban" class="hidden space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-base font-bold text-white">Funil Comercial (Aquisição de Novos & Expansão de Base)</h2>
-          <p class="text-xs text-slate-400">Cada movimentação atualiza a classificação da conta (`LEAD` $\rightarrow$ `PROSPECT` $\rightarrow$ `CLIENTE BASE`) e registra auditoria.</p>
+          <p class="text-xs text-slate-400">Cada movimentação atualiza a classificação da conta (`LEAD` &rarr; `PROSPECT` &rarr; `CLIENTE BASE`) e registra auditoria.</p>
         </div>
         <button onclick="carregarDealsKanban()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs">
           <i class="fa-solid fa-rotate mr-1"></i> Atualizar Funil
@@ -351,7 +467,7 @@
           <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
             <div>
               <h2 class="text-base font-bold text-white">Gerador de Orçamento (Budget Inteligente)</h2>
-              <p class="text-xs text-slate-400">Vincule à oportunidade para calcular itens e avançar para Negociação/Orçamento Enviado.</p>
+              <p class="text-xs text-slate-400">Vincule à oportunidade para calcular itens e avançar no funil.</p>
             </div>
             <div class="flex items-center gap-2">
               <select id="budget-deal-select" onchange="onSelectDealBudget()" class="bg-slate-950 border border-slate-700 text-white text-xs rounded-lg px-3 py-1.5 max-w-[240px]">
@@ -434,6 +550,10 @@
       setTimeout(() => t.classList.add('hidden'), 5500);
     }
 
+    function fmtBRL(val) {
+      return 'R$ ' + Number(val || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
     function switchTab(tabId) {
       document.querySelectorAll('main > section').forEach(s => s.classList.add('hidden'));
       const el = document.getElementById('view-' + tabId);
@@ -449,7 +569,101 @@
       if (tabId === 'budget') inicializarTelaBudget();
       if (tabId === 'faturamento') carregarFilaFaturamento();
       if (tabId === 'whatsapp') inicializarWhatsApp();
-      if (tabId === 'dash-gestor') { renderChartsGestor(); carregarAuditoriaGestor(); }
+      if (tabId === 'dash-gestor') { carregarDashboardsReais(); carregarAuditoriaGestor(); }
+      if (tabId === 'dash-vendedor') { carregarDashboardsReais(); }
+    }
+
+    // =========================================================================
+    // DASHBOARDS REAIS DO GESTOR E DO VENDEDOR (NEON POSTGRESQL)
+    // =========================================================================
+    let chartEtapasInstance = null;
+
+    async function carregarDashboardsReais() {
+      const res = await fetch('/api/dashboards/resumo', { headers: { 'Authorization': `Bearer ${token}` } });
+      if (!res.ok) return;
+      const data = await res.json();
+
+      // 1. Preenche KPIs do Gestor
+      const g = data.gestor;
+      document.getElementById('kpi-gestor-faturado').innerText = fmtBRL(g.receita_faturada);
+      document.getElementById('kpi-gestor-qtd-ped').innerText = `${g.qtd_pedidos_faturados} pedido(s) no faturamento`;
+      document.getElementById('kpi-gestor-forecast').innerText = fmtBRL(g.forecast_ponderado);
+      document.getElementById('kpi-gestor-pipe-bruto').innerText = `Pipeline bruto: ${fmtBRL(g.pipeline_bruto)}`;
+      document.getElementById('kpi-gestor-conversao').innerText = `${g.taxa_conversao}%`;
+      document.getElementById('kpi-gestor-ganho-perda').innerText = `${g.deals_ganhos} ganho(s) • ${g.deals_perdidos} perdido(s)`;
+      document.getElementById('kpi-gestor-b2b').innerText = `B2B: ${fmtBRL(g.b2b_valor)}`;
+      document.getElementById('kpi-gestor-b2c').innerText = `B2C: ${fmtBRL(g.b2c_valor)}`;
+
+      // Ranking de Vendedores
+      const rankEl = document.getElementById('tabela-ranking-vendedores');
+      if (rankEl) {
+        rankEl.innerHTML = g.ranking_vendedores.map(v => {
+          const pct = v.meta_mensal > 0 ? Math.min(100, Math.round((v.realizado / v.meta_mensal) * 100)) : 0;
+          return `
+            <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl space-y-1.5">
+              <div class="flex justify-between items-center">
+                <span class="font-bold text-white">${v.nome} <span class="text-slate-400 font-normal">(${v.total_clientes} clientes)</span></span>
+                <span class="text-emerald-400 font-bold">${fmtBRL(v.realizado)} <span class="text-slate-500 font-normal">/ ${fmtBRL(v.meta_mensal)}</span></span>
+              </div>
+              <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                <div class="bg-emerald-500 h-1.5 rounded-full" style="width: ${pct}%"></div>
+              </div>
+              <p class="text-[11px] text-slate-400">Pipeline ativo: <strong class="text-cyan-400">${fmtBRL(v.pipeline_ativo)}</strong> • Atingimento: <strong class="text-white">${pct}%</strong></p>
+            </div>
+          `;
+        }).join('') || '<p class="text-slate-500">Nenhum vendedor ativo.</p>';
+      }
+
+      // Gráfico de Etapas Reais
+      const canvasEtapas = document.getElementById('chartEtapasFunil');
+      if (canvasEtapas && !document.getElementById('view-dash-gestor').classList.contains('hidden')) {
+        if (chartEtapasInstance) chartEtapasInstance.destroy();
+        const labels = g.por_etapa.map(e => e.etapa);
+        const valores = g.por_etapa.map(e => e.valor);
+        chartEtapasInstance = new Chart(canvasEtapas, {
+          type: 'bar',
+          data: {
+            labels: labels.length ? labels : ['Sem Oportunidades'],
+            datasets: [{ label: 'Valor (R$)', data: valores.length ? valores : [0], backgroundColor: '#06b6d4' }]
+          },
+          options: { plugins: { legend: { display: false } } }
+        });
+      }
+
+      // 2. Preenche KPIs do Vendedor
+      const v = data.vendedor;
+      document.getElementById('kpi-vend-realizado').innerText = fmtBRL(v.realizado);
+      document.getElementById('kpi-vend-pct').innerText = `${v.percentual_meta}%`;
+      document.getElementById('kpi-vend-barra').style.width = `${Math.min(100, v.percentual_meta)}%`;
+      document.getElementById('kpi-vend-meta-alvo').innerText = `Meta Mensal: ${fmtBRL(v.meta_mensal)}`;
+      document.getElementById('kpi-vend-comissao').innerText = fmtBRL(v.comissao_projetada);
+      document.getElementById('kpi-vend-com-pct').innerText = `Comissão configurada: ${v.comissao_percent}%`;
+      document.getElementById('kpi-vend-pipeline').innerText = fmtBRL(v.pipeline_ativo);
+      document.getElementById('kpi-vend-abertos').innerText = `${v.deals_abertos} oportunidade(s) aberta(s)`;
+      document.getElementById('kpi-vend-contas').innerText = `${v.carteira.length} Conta(s)`;
+
+      const cartEl = document.getElementById('lista-carteira-vendedor');
+      if (cartEl) {
+        cartEl.innerHTML = v.carteira.length ? v.carteira.map(c => `
+          <div class="p-3.5 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between gap-2">
+            <div>
+              <span class="text-[10px] px-2 py-0.5 rounded font-bold ${c.estagio_relacionamento === 'CLIENTE_ATIVO' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}">${c.estagio_relacionamento}</span>
+              <p class="font-bold text-white text-sm mt-1">${c.empresa_clinica}</p>
+              <p class="text-slate-400">${c.nome_contato} • Consumo: ${c.consumo_estimado_kg_mes}kg/mês</p>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <button onclick="abrirChatDoDeal('${c.id}')" class="px-2.5 py-1 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white rounded text-[11px] font-semibold">
+                <i class="fa-brands fa-whatsapp mr-1"></i>WhatsApp
+              </button>
+              ${c.estagio_relacionamento === 'CLIENTE_ATIVO' ? `
+                <button onclick="criarNovaOportunidadeBase('${c.id}', '${c.empresa_clinica}')" class="px-2.5 py-1 bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white rounded text-[11px] font-semibold">
+                  + Recompra
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        `).join('') : '<p class="text-slate-400">Nenhuma conta atribuída a você ainda. Cadastre na aba "Clientes & Leads".</p>';
+      }
     }
 
     // =========================================================================
@@ -518,34 +732,42 @@
     }
 
     // =========================================================================
-    // CLIENTES (VENDEDOR RESPONSÁVEL + NOVO LEAD vs CLIENTE BASE)
+    // CLIENTES: CADASTRO, EDIÇÃO E REATRIBUIÇÃO DE VENDEDOR
     // =========================================================================
+    let vendedoresListaCache = [];
+    let clientesListaCache = [];
+
     async function carregarSelectVendedores() {
       const res = await fetch('/api/users/vendedores', { headers: { 'Authorization': `Bearer ${token}` } });
-      const vends = await res.json();
+      vendedoresListaCache = await res.json();
       const sel = document.getElementById('cli-vendedor');
-      sel.innerHTML = vends.map(v =>
+      sel.innerHTML = vendedoresListaCache.map(v =>
         `<option value="${v.id}" ${v.id === CURRENT_USER.id ? 'selected' : ''}>${v.nome} (${v.perfil.toUpperCase()})</option>`
       ).join('');
     }
 
     async function carregarClientes() {
       const res = await fetch('/api/accounts', { headers: { 'Authorization': `Bearer ${token}` } });
-      const clientes = await res.json();
+      clientesListaCache = await res.json();
       const badgeMap = {
         'LEAD': { label: 'NOVO LEAD', cls: 'bg-slate-700 text-slate-200' },
         'PROSPECT': { label: 'PROSPECT QUALIFICADO', cls: 'bg-amber-500/20 text-amber-300 border border-amber-500/40' },
         'CLIENTE_ATIVO': { label: 'CLIENTE BASE (ATIVO)', cls: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' }
       };
 
-      document.getElementById('lista-clientes-db').innerHTML = clientes.length
-        ? clientes.map(c => {
+      document.getElementById('lista-clientes-db').innerHTML = clientesListaCache.length
+        ? clientesListaCache.map(c => {
             const b = badgeMap[c.estagio_relacionamento] || { label: c.estagio_relacionamento, cls: 'bg-slate-800 text-white' };
             return `
               <div class="p-4 bg-slate-950 border border-slate-800 rounded-xl space-y-2">
                 <div class="flex justify-between items-center gap-1">
                   <span class="px-2 py-0.5 rounded font-bold text-[10px] ${b.cls}">${b.label}</span>
-                  <span class="text-cyan-400 font-bold text-[10px]">${c.tipo_cliente}</span>
+                  <div class="flex items-center gap-2">
+                    <span class="text-cyan-400 font-bold text-[10px]">${c.tipo_cliente}</span>
+                    <button onclick="abrirModalEdicaoCliente('${c.id}')" title="Editar Cliente ou Reatribuir Vendedor" class="px-2 py-0.5 bg-slate-800 hover:bg-cyan-600 text-slate-300 hover:text-white rounded text-[10px] transition">
+                      <i class="fa-solid fa-pen mr-0.5"></i>Editar
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <p class="font-bold text-white text-sm">${c.empresa_clinica}</p>
@@ -553,20 +775,75 @@
                 </div>
                 <div class="p-2 rounded bg-slate-900 border border-slate-800 text-[11px] space-y-0.5">
                   <p class="text-slate-300"><i class="fa-solid fa-user-tie text-cyan-400 mr-1"></i>Vendedor: <strong>${c.vendedor_responsavel}</strong></p>
-                  <p class="text-slate-400">Consumo Histórico: <strong class="text-white">${c.consumo_estimado_kg_mes} kg/mês</strong> • Pedidos: <strong class="text-emerald-400">${c.total_pedidos_historico}</strong></p>
+                  <p class="text-slate-400">Consumo: <strong class="text-white">${c.consumo_estimado_kg_mes} kg/mês</strong> • Pedidos: <strong class="text-emerald-400">${c.total_pedidos_historico}</strong></p>
                 </div>
                 <div class="flex justify-between items-center pt-1">
                   <button onclick="abrirChatDoDeal('${c.id}')" class="text-emerald-400 hover:underline text-[11px]"><i class="fa-brands fa-whatsapp mr-1"></i>${c.whatsapp}</button>
                   ${c.estagio_relacionamento === 'CLIENTE_ATIVO' ? `
                     <button onclick="criarNovaOportunidadeBase('${c.id}', '${c.empresa_clinica}')" class="px-2.5 py-1 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded text-[10px]">
-                      + Nova Oportunidade (Base)
+                      + Nova Oportunidade
                     </button>
-                  ` : '<span class="text-[10px] text-slate-500">Em qualificação no Funil</span>'}
+                  ` : '<span class="text-[10px] text-slate-500">Em qualificação</span>'}
                 </div>
               </div>
             `;
           }).join('')
         : '<p class="text-slate-400">Nenhum cliente cadastrado ainda.</p>';
+    }
+
+    function abrirModalEdicaoCliente(accountId) {
+      const cli = clientesListaCache.find(c => c.id === accountId);
+      if (!cli) return;
+
+      const selVend = document.getElementById('edit-cli-vendedor');
+      selVend.innerHTML = vendedoresListaCache.map(v =>
+        `<option value="${v.id}" ${v.id === cli.owner_id ? 'selected' : ''}>${v.nome} (${v.perfil.toUpperCase()})</option>`
+      ).join('');
+
+      document.getElementById('edit-cli-id').value = cli.id;
+      document.getElementById('edit-cli-estagio').value = cli.estagio_relacionamento;
+      document.getElementById('edit-cli-tipo').value = cli.tipo_cliente;
+      document.getElementById('edit-cli-empresa').value = cli.empresa_clinica;
+      document.getElementById('edit-cli-contato').value = cli.nome_contato;
+      document.getElementById('edit-cli-doc').value = cli.documento_cro_cnpj;
+      document.getElementById('edit-cli-whatsapp').value = cli.whatsapp;
+      document.getElementById('edit-cli-consumo').value = cli.consumo_estimado_kg_mes;
+
+      document.getElementById('modal-editar-cliente').classList.remove('hidden');
+    }
+
+    function fecharModalEdicaoCliente() {
+      document.getElementById('modal-editar-cliente').classList.add('hidden');
+    }
+
+    async function salvarEdicaoCliente(e) {
+      e.preventDefault();
+      const accountId = document.getElementById('edit-cli-id').value;
+      const body = {
+        owner_id: document.getElementById('edit-cli-vendedor').value,
+        estagio_relacionamento: document.getElementById('edit-cli-estagio').value,
+        tipo_cliente: document.getElementById('edit-cli-tipo').value,
+        empresa_clinica: document.getElementById('edit-cli-empresa').value,
+        nome_contato: document.getElementById('edit-cli-contato').value,
+        documento_cro_cnpj: document.getElementById('edit-cli-doc').value,
+        whatsapp: document.getElementById('edit-cli-whatsapp').value,
+        consumo_estimado_kg_mes: Number(document.getElementById('edit-cli-consumo').value) || 1
+      };
+
+      const res = await fetch(`/api/accounts/${accountId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (res.ok) {
+        fecharModalEdicaoCliente();
+        await carregarClientes();
+        const extra = data.deals_transferidos > 0 ? ` (${data.deals_transferidos} oportunidade(s) transferida(s))` : '';
+        showToast(`Cliente "${body.empresa_clinica}" atualizado sob responsabilidade de ${data.vendedor_responsavel}${extra}!`);
+      } else {
+        showToast(`Erro: ${data.detail}`);
+      }
     }
 
     async function cadastrarCliente(e) {
@@ -591,10 +868,7 @@
         e.target.reset();
         carregarSelectVendedores();
         carregarClientes();
-        const fluxoMsg = body.classificacao_inicial === 'BASE'
-          ? `Cliente Base cadastrado com ${data.vendedor_responsavel} e Nova Oportunidade aberta direto em Orçamento!`
-          : `Novo Lead cadastrado com ${data.vendedor_responsavel} na etapa Novo Lead!`;
-        showToast(fluxoMsg);
+        showToast(`Cliente "${body.empresa_clinica}" salvo sob responsabilidade de ${data.vendedor_responsavel}!`);
       } else {
         showToast(`Erro: ${data.detail}`);
       }
@@ -607,13 +881,13 @@
         body: JSON.stringify({ account_id: accountId })
       });
       if (res.ok) {
-        showToast(`Nova oportunidade de Cliente Base aberta para "${empresa}" direto na etapa de Orçamento!`);
+        showToast(`Nova oportunidade aberta para "${empresa}" direto na etapa de Orçamento!`);
         switchTab('kanban');
       }
     }
 
     // =========================================================================
-    // FUNIL KANBAN (NOVO LEAD -> PROSPECT -> CLIENTE BASE + PERDA)
+    // FUNIL KANBAN, AUDITORIA, ORÇAMENTO, FATURAMENTO & WHATSAPP
     // =========================================================================
     const ETAPAS = [
       { id: 'NOVO_LEAD', nome: '1. Novo Lead', cor: 'border-slate-600' },
@@ -636,9 +910,7 @@
         const proxEtapa = idxEtapa < 5 ? ETAPAS[idxEtapa + 1] : null;
         return `
           <div class="kanban-col bg-slate-900 border-t-2 ${etapa.cor} border-x border-b border-slate-800 rounded-xl p-3 space-y-2.5 shrink-0">
-            <div class="flex justify-between text-xs font-bold text-white">
-              <span>${etapa.nome} (${cards.length})</span>
-            </div>
+            <div class="flex justify-between text-xs font-bold text-white"><span>${etapa.nome} (${cards.length})</span></div>
             ${cards.length ? cards.map(c => {
               const isFinal = ['FECHADO_GANHO', 'FECHADO_PERDIDO'].includes(c.etapa);
               const badgeConta = c.estagio_relacionamento === 'CLIENTE_ATIVO'
@@ -657,11 +929,11 @@
                   <p class="text-[11px] text-slate-400">${c.nome_contato} • ${c.tipo_cliente}</p>
                   ${c.motivo_perda ? `<p class="text-[10px] text-red-400 bg-red-950/50 p-1.5 rounded">Perda: ${c.motivo_perda}</p>` : ''}
                   <div class="flex justify-between items-center pt-1.5 border-t border-slate-900 gap-1">
-                    <span class="font-bold text-emerald-400">R$ ${Number(c.valor_estimado).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+                    <span class="font-bold text-emerald-400">${fmtBRL(c.valor_estimado)}</span>
                     <div class="flex items-center gap-1">
                       <button onclick="abrirChatDoDeal('${c.account_id}')" title="WhatsApp" class="px-1.5 py-1 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white rounded text-[10px]"><i class="fa-brands fa-whatsapp"></i></button>
                       ${!isFinal ? `
-                        <button onclick="abrirModalPerda('${c.id}', '${c.empresa_clinica}')" title="Marcar Oportunidade Perdida" class="px-1.5 py-1 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white rounded text-[10px]"><i class="fa-solid fa-xmark"></i></button>
+                        <button onclick="abrirModalPerda('${c.id}', '${c.empresa_clinica}')" title="Oportunidade Perdida" class="px-1.5 py-1 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white rounded text-[10px]"><i class="fa-solid fa-xmark"></i></button>
                         <button onclick="moverEtapaDeal('${c.id}', '${proxEtapa.id}', '${c.empresa_clinica}')" class="px-2 py-1 bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white rounded text-[10px] font-semibold transition">
                           ${proxEtapa.id === 'FECHADO_GANHO' ? 'Fechar Ganho ✓' : 'Avançar →'}
                         </button>
@@ -684,12 +956,10 @@
       });
       if (res.ok) {
         await carregarDealsKanban();
-        if (novaEtapa === 'QUALIFICACAO_TECNICA') {
-          showToast(`"${empresa}" qualificado: classificação evoluída automaticamente de NOVO LEAD para PROSPECT!`);
-        } else if (novaEtapa === 'FECHADO_GANHO') {
+        if (novaEtapa === 'FECHADO_GANHO') {
           showToast(`Venda Fechada! "${empresa}" agora é CLIENTE BASE (Ativo) e o pedido foi enviado ao Faturamento!`);
         } else {
-          showToast(`Oportunidade "${empresa}" movida para ${novaEtapa} e registrada na auditoria.`);
+          showToast(`Oportunidade "${empresa}" movida para ${novaEtapa}.`);
         }
       }
     }
@@ -703,30 +973,23 @@
     async function confirmarOportunidadePerdida() {
       const dealId = document.getElementById('perda-deal-id').value;
       const empresa = document.getElementById('perda-empresa').value;
-      const motivo = document.getElementById('perda-motivo').value;
-      const conc = document.getElementById('perda-concorrente').value;
-      const preco = Number(document.getElementById('perda-preco').value) || null;
-
       const res = await fetch(`/api/deals/${dealId}/etapa`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
         body: JSON.stringify({
           etapa: 'FECHADO_PERDIDO',
-          motivo_perda: motivo,
-          concorrente_citado: conc,
-          preco_concorrente_kg: preco
+          motivo_perda: document.getElementById('perda-motivo').value,
+          concorrente_citado: document.getElementById('perda-concorrente').value,
+          preco_concorrente_kg: Number(document.getElementById('perda-preco').value) || null
         })
       });
       if (res.ok) {
         document.getElementById('modal-perda').classList.add('hidden');
         await carregarDealsKanban();
-        showToast(`Oportunidade de "${empresa}" encerrada como Perdida e registrada para análise do Gestor.`);
+        showToast(`Oportunidade de "${empresa}" encerrada como Perdida.`);
       }
     }
 
-    // =========================================================================
-    // AUDITORIA DO GESTOR COMERCIAL
-    // =========================================================================
     async function carregarAuditoriaGestor() {
       const res = await fetch('/api/auditoria/logs', { headers: { 'Authorization': `Bearer ${token}` } });
       const logs = await res.json();
@@ -739,28 +1002,20 @@
           </div>
           <span class="text-[11px] text-slate-500 shrink-0 font-mono">${l.data_hora}</span>
         </div>
-      `).join('') : '<p class="text-slate-500">Nenhuma movimentação registrada ainda.</p>';
+      `).join('') : '<p class="text-slate-500">Nenhuma movimentação registrada.</p>';
     }
 
-    // =========================================================================
-    // ORÇAMENTO, FATURAMENTO & WHATSAPP
-    // =========================================================================
     let budgetQuantidades = {};
-
     async function inicializarTelaBudget() {
       await carregarProdutosAdmin();
       const resDeals = await fetch('/api/deals', { headers: { 'Authorization': `Bearer ${token}` } });
       dealsCache = await resDeals.json();
-
       const sel = document.getElementById('budget-deal-select');
       sel.innerHTML = '<option value="">Selecione uma Oportunidade...</option>' +
         dealsCache.filter(d => !['FECHADO_GANHO', 'FECHADO_PERDIDO'].includes(d.etapa)).map(d =>
           `<option value="${d.id}" data-tipo="${d.tipo_cliente}">${d.empresa_clinica} (${d.tipo_cliente} • ${d.vendedor_nome.split(' ')[0]})</option>`
         ).join('');
-
-      catalogoCache.forEach((p, idx) => {
-        if (budgetQuantidades[p.sku] === undefined) budgetQuantidades[p.sku] = idx === 0 ? 3 : 0;
-      });
+      catalogoCache.forEach((p, idx) => { if (budgetQuantidades[p.sku] === undefined) budgetQuantidades[p.sku] = idx === 0 ? 3 : 0; });
       renderBudgetItems();
       carregarBudgetsSalvos();
     }
@@ -779,18 +1034,12 @@
       const lista = document.getElementById('budget-catalogo-lista');
       let total = 0, peso = 0;
       const sugestoes = [];
-
       lista.innerHTML = catalogoCache.map(p => {
         const qtd = budgetQuantidades[p.sku] || 0;
         const unit = Number(tipo === 'B2B' ? p.preco_b2b : p.preco_b2c);
         total += unit * qtd;
         peso += Number(p.peso_liquido_kg) * qtd;
-
         if (qtd >= 3 && p.upsell_sku) sugestoes.push(`<strong>UPSELL:</strong> Sugira migração para <strong>${p.upsell_sku}</strong>.`);
-        if (qtd > 0 && Array.isArray(p.cross_sell_skus)) {
-          p.cross_sell_skus.forEach(cs => { if (!budgetQuantidades[cs]) sugestoes.push(`<strong>CROSS-SELL:</strong> Adicione <strong>${cs}</strong>.`); });
-        }
-
         return `
           <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between text-xs">
             <div><p class="font-bold text-white">${p.nome}</p><p class="text-[11px] text-slate-400">Tabela ${tipo}: R$ ${unit.toFixed(2)}</p></div>
@@ -802,9 +1051,8 @@
           </div>
         `;
       }).join('');
-
       document.getElementById('budget-peso').innerText = peso.toFixed(1) + ' kg';
-      document.getElementById('budget-total').innerText = 'R$ ' + total.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+      document.getElementById('budget-total').innerText = fmtBRL(total);
       document.getElementById('painel-sugestoes-venda').innerHTML = sugestoes.length
         ? sugestoes.map(s => `<div class="p-3 rounded-xl bg-purple-500/10 border border-purple-500/30 text-purple-200">${s}</div>`).join('')
         : '<p class="text-slate-400">Ajuste quantidades para ver sugestões.</p>';
@@ -813,19 +1061,14 @@
     async function salvarBudgetNoBanco() {
       const dealId = document.getElementById('budget-deal-select').value;
       if (!dealId) { showToast('Selecione uma oportunidade antes de gerar o orçamento.'); return; }
-      const tipo = document.getElementById('budget-tipo-cliente').value;
       const itens = Object.entries(budgetQuantidades).filter(([_, q]) => q > 0).map(([sku, quantidade]) => ({ sku, quantidade }));
-
       const res = await fetch('/api/budgets', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-        body: JSON.stringify({ deal_id: dealId, tipo_cliente: tipo, itens })
+        body: JSON.stringify({ deal_id: dealId, tipo_cliente: document.getElementById('budget-tipo-cliente').value, itens })
       });
       const data = await res.json();
-      if (res.ok) {
-        showToast(`Orçamento ${data.budget.codigo_budget} gravado (R$ ${Number(data.valor_final).toFixed(2)})!`);
-        carregarBudgetsSalvos();
-      }
+      if (res.ok) { showToast(`Orçamento ${data.budget.codigo_budget} gravado!`); carregarBudgetsSalvos(); }
     }
 
     async function carregarBudgetsSalvos() {
@@ -833,7 +1076,7 @@
       const list = await res.json();
       document.getElementById('lista-budgets-salvos').innerHTML = list.map(b => `
         <div class="p-2.5 bg-slate-950 border border-slate-800 rounded-lg">
-          <div class="flex justify-between font-bold text-cyan-400"><span>${b.codigo_budget}</span><span>R$ ${Number(b.valor_total).toFixed(2)}</span></div>
+          <div class="flex justify-between font-bold text-cyan-400"><span>${b.codigo_budget}</span><span>${fmtBRL(b.valor_total)}</span></div>
           <p class="text-white">${b.empresa_clinica}</p>
         </div>
       `).join('');
@@ -844,7 +1087,6 @@
       const podeEditar = ['admin', 'faturista', 'gestor'].includes(CURRENT_USER.perfil);
       const res = await fetch('/api/faturamento/fila', { headers: { 'Authorization': `Bearer ${token}` } });
       const fila = await res.json();
-
       container.innerHTML = fila.length ? fila.map(item => `
         <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 text-xs">
           <div class="flex items-center justify-between">
@@ -856,7 +1098,7 @@
             <p class="text-slate-400">Doc. Fiscal: <strong class="text-slate-200">${item.documento}</strong> • Vendedor: ${item.vendedor}</p>
           </div>
           <div class="flex items-center justify-between pt-2 border-t border-slate-800">
-            <span class="text-sm font-bold text-emerald-400">R$ ${Number(item.valor_faturado).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
+            <span class="text-sm font-bold text-emerald-400">${fmtBRL(item.valor_faturado)}</span>
             <span class="text-slate-400">NF-e: <strong class="text-white">${item.numero_nfe || 'Pendente'}</strong> | Rastreio: <strong class="text-cyan-300">${item.codigo_rastreio || '-'}</strong></span>
           </div>
           ${podeEditar ? `
@@ -883,7 +1125,6 @@
       if (res.ok) { carregarFilaFaturamento(); showToast(`NF-e ${nfe} registrada para ${empresa}!`); }
     }
 
-    // WHATSAPP
     let waContatosCache = [], waContatoAtual = null, waTemplateAtual = null;
     async function inicializarWhatsApp(accountIdPre = null) {
       const res = await fetch('/api/accounts', { headers: { 'Authorization': `Bearer ${token}` } });
@@ -936,19 +1177,6 @@
     }
 
     function abrirChatDoDeal(accountId) { switchTab('whatsapp'); inicializarWhatsApp(accountId); }
-
-    let chartsOk = false;
-    function renderChartsGestor() {
-      if (chartsOk) return; chartsOk = true;
-      new Chart(document.getElementById('chartReceitaCanal'), {
-        type: 'bar',
-        data: { labels: ['Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'], datasets: [{ label: 'B2B', data: [110, 125, 132, 145, 152, 160], backgroundColor: '#06b6d4' }, { label: 'B2C', data: [58, 64, 70, 74, 81, 88.9], backgroundColor: '#10b981' }] }
-      });
-      new Chart(document.getElementById('chartPosicionamento'), {
-        type: 'radar',
-        data: { labels: ['Modelos', 'Guia Cirúrgico', 'Provisórios', 'Placas', 'Gengiva'], datasets: [{ label: 'Quantum 3D', data: [88, 79, 74, 82, 76], borderColor: '#06b6d4' }] }
-      });
-    }
 
     const homePorPerfil = {
       'admin': 'admin-cadastros',
