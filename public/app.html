@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dental3D CRM — Quantum 3D | Gestão Comercial B2B & B2C</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <style>
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+    .kanban-col { min-width: 270px; max-width: 270px; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased">
+
+  <!-- TOP BAR -->
+  <header class="bg-slate-900 border-b border-slate-800 px-6 py-3 flex flex-wrap items-center justify-between gap-4 sticky top-0 z-30">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-lg bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400">
+        <i class="fa-solid fa-cube text-lg"></i>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="font-bold text-base tracking-tight">Dental3D CRM</span>
+          <span class="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-medium">
+            Tenant: Quantum 3D
+          </span>
+        </div>
+        <p class="text-xs text-slate-400">Resinas Líquidas Laváveis Odontológicas • Automação B2B & B2C</p>
+      </div>
+    </div>
+
+    <!-- NAVEGAÇÃO PRINCIPAL -->
+    <nav class="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+      <button onclick="switchTab('dash-vendedor')" id="tab-dash-vendedor" class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-600 text-white transition">
+        <i class="fa-solid fa-bullseye mr-1.5"></i>Dashboard Vendedor
+      </button>
+      <button onclick="switchTab('dash-gestor')" id="tab-dash-gestor" class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
+        <i class="fa-solid fa-chart-line mr-1.5"></i>Dashboard Gestor
+      </button>
+      <button onclick="switchTab('captacao')" id="tab-captacao" class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
+        <i class="fa-solid fa-magnet mr-1.5"></i>Captação de Leads
+      </button>
+      <button onclick="switchTab('kanban')" id="tab-kanban" class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
+        <i class="fa-solid fa-columns mr-1.5"></i>Funil Automático
+      </button>
+      <button onclick="switchTab('budget')" id="tab-budget" class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
+        <i class="fa-solid fa-file-invoice-dollar mr-1.5"></i>Gerador Budget
+      </button>
+      <button onclick="switchTab('whatsapp')" id="tab-whatsapp" class="nav-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition relative">
+        <i class="fa-brands fa-whatsapp mr-1.5 text-emerald-400"></i>Chat WhatsApp
+        <span class="ml-1 px-1.5 py-0.2 bg-emerald-500 text-slate-950 rounded-full text-[10px] font-bold">3</span>
+      </button>
+    </nav>
+
+    <div class="flex items-center gap-3 text-xs">
+      <div class="text-right hidden sm:block">
+        <p class="font-semibold text-slate-200">Consultor Comercial • Quantum 3D</p>
+        <p class="text-emerald-400 flex items-center justify-end gap-1">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> Motor de Fluxo Ativo
+        </p>
+      </div>
+    </div>
+  </header>
+
+  <!-- TOAST DE AUTOMAÇÃO EM TEMPO REAL -->
+  <div id="automation-toast" class="fixed bottom-5 right-5 z-50 hidden max-w-md bg-slate-900 border border-cyan-500/50 shadow-2xl rounded-xl p-4 transition-all">
+    <div class="flex items-start gap-3">
+      <div class="w-8 h-8 rounded-lg bg-cyan-500/20 text-cyan-400 flex items-center justify-center shrink-0 mt-0.5">
+        <i class="fa-solid fa-bolt"></i>
+      </div>
+      <div>
+        <p class="text-xs font-bold text-cyan-400 uppercase tracking-wider">Evolução Automática de Fluxo</p>
+        <p id="toast-msg" class="text-sm text-slate-200 mt-0.5"></p>
+      </div>
+    </div>
+  </div>
+
+  <main class="max-w-7xl mx-auto p-6">
+
+    <!-- =================================================================== -->
+    <!-- 1. DASHBOARD ORIENTATIVO DO VENDEDOR                                -->
+    <!-- =================================================================== -->
+    <section id="view-dash-vendedor" class="space-y-6">
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Meta Mensal (Dezembro)</p>
+          <div class="flex items-end justify-between mt-2">
+            <h3 class="text-2xl font-bold text-white">R$ 68.400</h3>
+            <span class="text-xs font-semibold text-cyan-400">76% de R$ 90k</span>
+          </div>
+          <div class="w-full bg-slate-800 h-2 rounded-full mt-3 overflow-hidden">
+            <div class="bg-cyan-500 h-2 rounded-full" style="width: 76%"></div>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-2">Faltam <strong class="text-white">R$ 21.600</strong> (~115 kg de resina)</p>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Comissão Projetada + Bônus Mix</p>
+          <div class="flex items-end justify-between mt-2">
+            <h3 class="text-2xl font-bold text-emerald-400">R$ 2.736</h3>
+            <span class="text-xs text-emerald-400">+1% acelerador</span>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-4">Inclui bônus por venda de <strong class="text-slate-200">Resina Biocompatível</strong></p>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Alertas de Recompra Preditiva</p>
+          <div class="flex items-end justify-between mt-2">
+            <h3 class="text-2xl font-bold text-amber-400">6 Clientes</h3>
+            <span class="text-xs text-amber-400">Ciclo 25-30 dias</span>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-4">Potencial imediato de <strong class="text-white">R$ 14.200</strong> sem CAC</p>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Taxa de Conversão (Budgets)</p>
+          <div class="flex items-end justify-between mt-2">
+            <h3 class="text-2xl font-bold text-white">42,5%</h3>
+            <span class="text-xs text-emerald-400">+4,2% vs mês ant.</span>
+          </div>
+          <p class="text-[11px] text-slate-400 mt-4">Tempo médio resposta WA: <strong class="text-cyan-400">6 min</strong></p>
+        </div>
+      </div>
+
+      <!-- FILA ORIENTATIVA: PRÓXIMA MELHOR AÇÃO -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 class="text-base font-bold text-white flex items-center gap-2">
+                <i class="fa-solid fa-compass text-cyan-400"></i> Guia de Ação Prioritária (Para Bater a Meta Hoje)
+              </h2>
+              <p class="text-xs text-slate-400">Ordenado automaticamente por probabilidade de fechamento e ciclo de consumo</p>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            <!-- Ação 1 -->
+            <div class="p-4 bg-slate-950/80 border border-amber-500/30 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 text-[10px] font-bold rounded bg-amber-500/20 text-amber-300">RECOMPRA 85% CICLO</span>
+                  <span class="text-xs font-semibold text-slate-400">B2B • Lab. Prótese Digital BH</span>
+                </div>
+                <h4 class="font-bold text-sm text-white mt-1">Consumo estimado de 15kg/mês atingindo reserva crítica</h4>
+                <p class="text-xs text-slate-400 mt-0.5">Orientação: Ofertar <strong class="text-cyan-300">3x Bombonas 5kg Modelos</strong> + Cross-sell de <strong class="text-emerald-300">Resina Guia Cirúrgico</strong>.</p>
+              </div>
+              <button onclick="abrirWhatsAppComTemplate('Lab. Prótese Digital BH', 'Olá Dr. Ricardo! Vi aqui que seu lote de 15kg da Resina Lavável Quantum 3D completa 26 dias hoje. Já deixei reservado seu lote de reposição com condição B2B e frete grátis. Confirmo o envio?')" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg shrink-0 transition">
+                <i class="fa-brands fa-whatsapp mr-1"></i> Disparar Recompra
+              </button>
+            </div>
+
+            <!-- Ação 2 -->
+            <div class="p-4 bg-slate-950/80 border border-cyan-500/30 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 text-[10px] font-bold rounded bg-cyan-500/20 text-cyan-300">BUDGET VISUALIZADO 3x</span>
+                  <span class="text-xs font-semibold text-slate-400">B2C • Dra. Camila Mendes (CRO-MG)</span>
+                </div>
+                <h4 class="font-bold text-sm text-white mt-1">Budget #Q3D-1042 (R$ 567,00) aberto há 2 horas sem fechamento</h4>
+                <p class="text-xs text-slate-400 mt-0.5">Orientação: Impressora <strong class="text-white">Phrozen Sonic Mighty 8K</strong>. Enviar perfil de calibração (.cfg) para destravar compra.</p>
+              </div>
+              <button onclick="abrirWhatsAppComTemplate('Dra. Camila Mendes', 'Oi Dra. Camila! Tudo bem? Separei o arquivo de parâmetros calibrados da Quantum 3D específico para sua Phrozen Sonic Mighty 8K (cura em 2.1s e lavagem direto em água corrente). Quer que eu te envie aqui para testar com o pedido do Budget #Q3D-1042?')" class="px-3.5 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold rounded-lg shrink-0 transition">
+                <i class="fa-solid fa-paper-plane mr-1"></i> Enviar Perfil 8K
+              </button>
+            </div>
+
+            <!-- Ação 3 -->
+            <div class="p-4 bg-slate-950/80 border border-purple-500/30 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 text-[10px] font-bold rounded bg-purple-500/20 text-purple-300">UPSELL + CROSS-SELL</span>
+                  <span class="text-xs font-semibold text-slate-400">B2B • OrthoAlign Center SP</span>
+                </div>
+                <h4 class="font-bold text-sm text-white mt-1">Compra recorrente apenas de frascos 1kg (margem menor para ambos)</h4>
+                <p class="text-xs text-slate-400 mt-0.5">Orientação: Simular migração para Bombona 5kg + Kit Película FEP Alta Transmitância.</p>
+              </div>
+              <button onclick="switchTab('budget')" class="px-3.5 py-2 bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold rounded-lg shrink-0 transition">
+                <i class="fa-solid fa-calculator mr-1"></i> Simular Upsell
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- PLAYBOOK RÁPIDO DE OBJEÇÕES TÉCNICAS -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between">
+          <div>
+            <h3 class="text-base font-bold text-white flex items-center gap-2">
+              <i class="fa-solid fa-book-medical text-emerald-400"></i> Playbook Técnico Odonto 3D
+            </h3>
+            <p class="text-xs text-slate-400 mt-1">Argumentos validados para conversão rápida</p>
+
+            <div class="mt-4 space-y-3 text-xs">
+              <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                <p class="font-bold text-cyan-400">1. Economia na Lavagem (Água vs. Álcool)</p>
+                <p class="text-slate-300 mt-1">Elimina custo e insalubridade do álcool isopropílico (economiza ~R$ 35/litro lavado) sem esbranquiçar o modelo após secagem.</p>
+              </div>
+              <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                <p class="font-bold text-emerald-400">2. Estabilidade Dimensional (&lt; 0,4%)</p>
+                <p class="text-slate-300 mt-1">Precisão micrométrica para termoformagem de alinhadores transparentes e assentamento passivo de guias cirúrgicos.</p>
+              </div>
+              <div class="p-3 bg-slate-950 rounded-xl border border-slate-800">
+                <p class="font-bold text-amber-400">3. Regra de Ouro do Cross-Sell</p>
+                <p class="text-slate-300 mt-1">Todo comprador de Resina Modelo tem 68% de aderência à Resina Gengiva Artificial ou Provisório A1/A2 quando ofertado no Budget.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 2. DASHBOARD EXECUTIVO DO GESTOR COMERCIAL & POSICIONAMENTO         -->
+    <!-- =================================================================== -->
+    <section id="view-dash-gestor" class="hidden space-y-6">
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Receita Faturada (Mês Atual)</p>
+          <h3 class="text-2xl font-bold text-white mt-1">R$ 248.900</h3>
+          <p class="text-xs text-emerald-400 mt-2"><i class="fa-solid fa-arrow-up"></i> +18,4% vs mês anterior</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Forecast Ponderado (Pipeline)</p>
+          <h3 class="text-2xl font-bold text-cyan-400 mt-1">R$ 312.500</h3>
+          <p class="text-xs text-slate-400 mt-2">64% B2B Laboratórios • 36% B2C Clínicas</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Índice de Posicionamento de Mercado</p>
+          <div class="flex items-center gap-2 mt-1">
+            <h3 class="text-2xl font-bold text-emerald-400">81,4 / 100</h3>
+            <span class="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">LÍDER DE VALOR</span>
+          </div>
+          <p class="text-xs text-slate-400 mt-2">Preço/kg +6,2% vs média concorrentes</p>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <p class="text-xs text-slate-400">Impacto Upsell & Cross-Sell</p>
+          <h3 class="text-2xl font-bold text-purple-400 mt-1">+27,8%</h3>
+          <p class="text-xs text-slate-400 mt-2">Incremento médio no ticket dos Budgets</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <h3 class="text-sm font-bold text-white mb-1">Receita B2B vs. B2C & Volume (kg/mês)</h3>
+          <p class="text-xs text-slate-400 mb-4">Evolução dos últimos 6 meses — Quantum 3D</p>
+          <canvas id="chartReceitaCanal" height="190"></canvas>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
+          <h3 class="text-sm font-bold text-white mb-1">Posicionamento Competitivo por Aplicação Clínica</h3>
+          <p class="text-xs text-slate-400 mb-4">Win-Rate (%) vs. Preço Médio Praticado (R$/kg) frente à concorrência</p>
+          <canvas id="chartPosicionamento" height="190"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 3. CAPTAÇÃO DE NOVOS LEADS (ENTRADA AUTOMATIZADA)                   -->
+    <!-- =================================================================== -->
+    <section id="view-captacao" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Formulário de Captação / Landing Page Embarcada -->
+        <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 class="text-base font-bold text-white">Central de Captação & Qualificação Automática de Leads</h2>
+              <p class="text-xs text-slate-400">Ao cadastrar ou receber via Webhook/Formulário, o lead entra automaticamente no Funil e recebe triagem no WhatsApp.</p>
+            </div>
+            <span class="px-2.5 py-1 text-xs rounded-lg bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 font-medium">
+              Round-Robin Ativo
+            </span>
+          </div>
+
+          <form id="form-novo-lead" onsubmit="capturarNovoLead(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div>
+              <label class="block text-slate-400 mb-1">Perfil do Comprador *</label>
+              <select id="lead-tipo" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white">
+                <option value="B2B">B2B — Laboratório de Prótese / Clínica Radiológica / Revenda</option>
+                <option value="B2C">B2C — Cirurgião-Dentista / Consultório Autônomo</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Canal de Origem *</label>
+              <select id="lead-origem" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white">
+                <option value="LANDING_PAGE">Landing Page / Site Quantum 3D</option>
+                <option value="WHATSAPP_DIRETO">WhatsApp Comercial (Inbound)</option>
+                <option value="FEIRA_ODONTO">Feira / Congresso (CIOSP / IN)</option>
+                <option value="PROSPECCAO_ATIVA">Prospecção Ativa / Base CRO-CNPJ</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Nome do Contato (Dr./Dra. ou Gestor) *</label>
+              <input id="lead-nome" required type="text" placeholder="Ex.: Dr. Henrique Vasconcelos" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white" />
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Clínica / Laboratório *</label>
+              <input id="lead-empresa" required type="text" placeholder="Ex.: Lab CAD/CAM Horizonte" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white" />
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">WhatsApp com DDD *</label>
+              <input id="lead-whatsapp" required type="text" placeholder="(31) 99876-5432" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white" />
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Impressora 3D Principal *</label>
+              <select id="lead-impressora" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white">
+                <option value="Phrozen Sonic Mighty 8K / 12K">Phrozen Sonic Mighty 8K / 12K</option>
+                <option value="Anycubic Photon Mono M5s / M7">Anycubic Photon Mono M5s / M7</option>
+                <option value="Elegoo Saturn 3 Ultra / 4">Elegoo Saturn 3 Ultra / 4</option>
+                <option value="Creality Halot Mage">Creality Halot Mage</option>
+                <option value="Outra LCD/DLP 405nm">Outra LCD/DLP 405nm</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Aplicação Clínica Prioritária</label>
+              <select id="lead-aplicacao" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white">
+                <option value="Modelos Ortodônticos / Trabalho">Modelos Ortodônticos / Trabalho</option>
+                <option value="Guia Cirúrgico Biocompatível">Guia Cirúrgico Biocompatível</option>
+                <option value="Provisórios / Coroas (A1/A2/B1)">Provisórios / Coroas (A1/A2/B1)</option>
+                <option value="Placas Miorrelaxantes">Placas Miorrelaxantes</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-slate-400 mb-1">Consumo Estimado (kg/mês)</label>
+              <input id="lead-consumo" type="number" value="4" min="1" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2.5 text-white" />
+            </div>
+
+            <div class="sm:col-span-2 flex justify-end gap-3 mt-2">
+              <button type="submit" class="px-5 py-2.5 bg-cyan-600 hover:bg-cyan-500 text-white font-semibold rounded-xl transition">
+                <i class="fa-solid fa-bolt mr-1.5"></i> Capturar & Iniciar Fluxo Automático
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Canais Conectados & Importação -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <h3 class="text-sm font-bold text-white">Fontes de Captação Conectadas</h3>
+          <div class="space-y-2.5 text-xs">
+            <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between">
+              <div>
+                <p class="font-semibold text-white"><i class="fa-brands fa-whatsapp text-emerald-400 mr-1.5"></i>Webhook WhatsApp Oficial</p>
+                <p class="text-slate-400 text-[11px]">Cria lead + envia boas-vindas em 3s</p>
+              </div>
+              <span class="px-2 py-0.5 bg-emerald-500/15 text-emerald-400 rounded font-semibold">Online</span>
+            </div>
+            <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between">
+              <div>
+                <p class="font-semibold text-white"><i class="fa-solid fa-code text-cyan-400 mr-1.5"></i>API Formulário Site / QR Feira</p>
+                <p class="text-slate-400 text-[11px]">POST /api/public/leads</p>
+              </div>
+              <span class="px-2 py-0.5 bg-emerald-500/15 text-emerald-400 rounded font-semibold">Ativo</span>
+            </div>
+            <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl">
+              <p class="font-semibold text-white"><i class="fa-solid fa-file-csv text-amber-400 mr-1.5"></i>Importação em Lote (CSV)</p>
+              <p class="text-slate-400 text-[11px] mt-0.5">Prospecção ativa de laboratórios e clínicas por UF</p>
+              <button onclick="simularImportacaoLote()" class="mt-2.5 w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-medium transition">
+                Simular Importação (3 Leads B2B)
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 4. FUNIL DE VENDAS KANBAN COM EVOLUÇÃO AUTOMÁTICA                   -->
+    <!-- =================================================================== -->
+    <section id="view-kanban" class="hidden space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-white">Pipeline Comercial B2B & B2C (Evolução Orientada a Eventos)</h2>
+          <p class="text-xs text-slate-400">Clique nos botões de evento dentro de cada card para ver o fluxo avançar automaticamente sem arrasto manual.</p>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <span class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-800 text-slate-300">
+            <i class="fa-solid fa-robot text-cyan-400 mr-1"></i> Último gatilho: <strong id="ultimo-log-automacao" class="text-cyan-300">Aguardando evento...</strong>
+          </span>
+        </div>
+      </div>
+
+      <div id="kanban-board" class="flex gap-4 overflow-x-auto pb-4">
+        <!-- Renderizado dinamicamente via JS -->
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 5. GERADOR DE BUDGET INTELIGENTE (B2B/B2C + UPSELL & CROSS-SELL)    -->
+    <!-- =================================================================== -->
+    <section id="view-budget" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+            <div>
+              <h2 class="text-base font-bold text-white">Gerador de Budget Inteligente — Quantum 3D</h2>
+              <p class="text-xs text-slate-400">Tabela dinâmica B2B/B2C com gatilhos automáticos de Upsell e Cross-Sell</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <label class="text-xs text-slate-400">Tabela:</label>
+              <select id="budget-tipo-cliente" onchange="recalcularBudget()" class="bg-slate-950 border border-cyan-500/40 text-cyan-300 font-semibold text-xs rounded-lg px-3 py-1.5">
+                <option value="B2C">B2C (Consultório / Dentista)</option>
+                <option value="B2B">B2B (Laboratório / Revenda)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Seleção de Produtos -->
+          <div id="budget-catalogo-lista" class="space-y-2.5">
+            <!-- Renderizado via JS -->
+          </div>
+
+          <!-- Totais -->
+          <div class="bg-slate-950 border border-slate-800 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p class="text-xs text-slate-400">Peso Total de Resina: <strong id="budget-peso" class="text-white">0 kg</strong></p>
+              <p id="budget-frete-badge" class="text-xs text-emerald-400 mt-0.5"></p>
+            </div>
+            <div class="text-right">
+              <p class="text-xs text-slate-400">Valor Total do Budget</p>
+              <p id="budget-total" class="text-2xl font-bold text-white">R$ 0,00</p>
+            </div>
+          </div>
+
+          <div class="flex justify-end gap-3">
+            <button onclick="aprovarEEnviarBudgetWhatsApp()" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition">
+              <i class="fa-brands fa-whatsapp mr-1.5"></i> Gerar Budget & Avançar Card no Funil
+            </button>
+          </div>
+        </div>
+
+        <!-- Painel Lateral de Sugestões Automáticas Upsell & Cross-Sell -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-wand-magic-sparkles text-purple-400"></i> Inteligência de Venda Cruzada
+          </h3>
+          <div id="painel-sugestoes-venda" class="space-y-3 text-xs">
+            <!-- Preenchido dinamicamente -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- 6. CHAT INTEGRADO AO WHATSAPP                                       -->
+    <!-- =================================================================== -->
+    <section id="view-whatsapp" class="hidden">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-3 min-h-[520px]">
+        <!-- Lista de Contatos -->
+        <div class="border-r border-slate-800 p-4 space-y-2">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Conversas Ativas (WhatsApp API)</h3>
+          <div id="wa-lista-contatos" class="space-y-2">
+            <!-- Preenchido via JS -->
+          </div>
+        </div>
+
+        <!-- Janela de Mensagens -->
+        <div class="md:col-span-2 flex flex-col justify-between bg-slate-950/60">
+          <div class="p-4 border-b border-slate-800 bg-slate-900 flex items-center justify-between">
+            <div>
+              <h4 id="wa-chat-nome" class="font-bold text-sm text-white">Dra. Camila Mendes</h4>
+              <p id="wa-chat-meta" class="text-[11px] text-cyan-400">B2C • Phrozen Sonic Mighty 8K • Etapa: Budget Enviado</p>
+            </div>
+            <button onclick="simularRespostaClienteWA()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs text-emerald-400 rounded-lg border border-emerald-500/30">
+              <i class="fa-solid fa-reply mr-1"></i> Simular Cliente Aprovando
+            </button>
+          </div>
+
+          <div id="wa-mensagens-box" class="p-4 space-y-3 overflow-y-auto max-h-80 text-xs">
+            <!-- Mensagens -->
+          </div>
+
+          <!-- Playbooks de 1 Clique + Input -->
+          <div class="p-3 bg-slate-900 border-t border-slate-800 space-y-2">
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="inserirTemplateWA('Segue a tabela de parâmetros calibrados Quantum 3D (cura 2.1s, lavagem em água corrente sem álcool).')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-cyan-300">
+                + Parâmetros de Cura
+              </button>
+              <button onclick="inserirTemplateWA('Nosso registro ANVISA está vigente para toda a linha biocompatível (Guia Cirúrgico e Provisórios). Segue certificado em anexo.')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-emerald-300">
+                + Certificado ANVISA
+              </button>
+              <button onclick="inserirTemplateWA('Consegui liberar condição especial na Bombona de 5kg com frete grátis hoje. Posso atualizar seu Budget?')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-purple-300">
+                + Oferta Upsell 5kg
+              </button>
+            </div>
+            <div class="flex gap-2">
+              <input id="wa-input-msg" type="text" placeholder="Digite sua mensagem para o WhatsApp do cliente..." class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white" />
+              <button onclick="enviarMensagemWA()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">
+                Enviar
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // ESTADO INICIAL DO PROTÓTIPO (QUANTUM 3D)
+    // =========================================================================
+    const ETAPAS = [
+      { id: 'NOVO_LEAD', nome: '1. Novo Lead', cor: 'border-slate-600' },
+      { id: 'QUALIFICACAO_TECNICA', nome: '2. Qualif. Técnica', cor: 'border-cyan-500' },
+      { id: 'AMOSTRA_CALIBRACAO', nome: '3. Amostra / Teste', cor: 'border-indigo-500' },
+      { id: 'BUDGET_ENVIADO', nome: '4. Budget Enviado', cor: 'border-amber-500' },
+      { id: 'NEGOCIACAO', nome: '5. Negociação', cor: 'border-purple-500' },
+      { id: 'FECHADO_GANHO', nome: '6. Fechado Ganho', cor: 'border-emerald-500' }
+    ];
+
+    let deals = [
+      { id: 1, contato: 'Dr. Marcos Peixoto', empresa: 'Clínica OdontoPrime', tipo: 'B2C', impressora: 'Elegoo Saturn 4', etapa: 'NOVO_LEAD', valor: 378, origem: 'Landing Page' },
+      { id: 2, contato: 'Eng. Lucas Andrade', empresa: 'Lab. Próteses Horizonte', tipo: 'B2B', impressora: 'Phrozen Mighty 12K', etapa: 'QUALIFICACAO_TECNICA', valor: 1920, origem: 'Feira CIOSP' },
+      { id: 3, contato: 'Dra. Fernanda Lima', empresa: 'Instituto Implantar', tipo: 'B2C', impressora: 'Anycubic M5s', etapa: 'AMOSTRA_CALIBRACAO', valor: 645, origem: 'WhatsApp' },
+      { id: 4, contato: 'Dra. Camila Mendes', empresa: 'Consultório Dra. Camila', tipo: 'B2C', impressora: 'Phrozen Mighty 8K', etapa: 'BUDGET_ENVIADO', valor: 567, origem: 'WhatsApp' },
+      { id: 5, contato: 'Ricardo Tavares', empresa: 'Lab. Prótese Digital BH', tipo: 'B2B', impressora: '3x Phrozen + Formlabs', etapa: 'NEGOCIACAO', valor: 3250, origem: 'Recompra Auto' }
+    ];
+
+    const CATALOGO = [
+      { sku: 'Q3D-MOD-1KG', nome: 'Resina Lavável Modelos Odontológicos 1kg', b2c: 189, b2b: 149, kg: 1.0, qtd: 2, upsell: 'Q3D-MOD-5KG', cross: ['Q3D-GUIA-500G', 'Q3D-FEP-PRO'] },
+      { sku: 'Q3D-MOD-5KG', nome: 'Bombona Resina Lavável Modelos 5kg', b2c: 820, b2b: 640, kg: 5.0, qtd: 0, upsell: null, cross: ['Q3D-GUIA-500G'] },
+      { sku: 'Q3D-GUIA-500G', nome: 'Resina Biocompatível Guia Cirúrgico 500g', b2c: 245, b2b: 195, kg: 0.5, qtd: 0, upsell: null, cross: ['Q3D-PROV-A2'] },
+      { sku: 'Q3D-PROV-A2', nome: 'Resina Provisórios Dentários Cor A2 500g', b2c: 260, b2b: 210, kg: 0.5, qtd: 0, upsell: null, cross: [] },
+      { sku: 'Q3D-FEP-PRO', nome: 'Película FEP Alta Transmitância (Kit 3 un)', b2c: 110, b2b: 85, kg: 0.2, qtd: 0, upsell: null, cross: [] }
+    ];
+
+    let chatMensagens = [
+      { dir: 'IN', texto: 'Olá! Vi o anúncio da resina lavável em água da Quantum 3D. Funciona bem na Phrozen Sonic Mighty 8K?', hora: '09:42' },
+      { dir: 'OUT', texto: 'Olá Dra. Camila! Funciona perfeitamente. Inclusive já temos o perfil calibrado (2.1s de exposição) e você lava direto na torneira sem álcool isopropílico.', hora: '09:44' },
+      { dir: 'IN', texto: 'Excelente! Pode me mandar o orçamento para 3 frascos de 1kg para modelos?', hora: '09:47' }
+    ];
+
+    // =========================================================================
+    // NAVEGAÇÃO ENTRE ABAS
+    // =========================================================================
+    function switchTab(tabId) {
+      document.querySelectorAll('main > section').forEach(sec => sec.classList.add('hidden'));
+      document.getElementById('view-' + tabId).classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.remove('bg-cyan-600', 'text-white');
+        btn.classList.add('text-slate-400');
+      });
+      const activeBtn = document.getElementById('tab-' + tabId);
+      if (activeBtn) {
+        activeBtn.classList.add('bg-cyan-600', 'text-white');
+        activeBtn.classList.remove('text-slate-400');
+      }
+
+      if (tabId === 'kanban') renderKanban();
+      if (tabId === 'budget') renderBudget();
+      if (tabId === 'whatsapp') renderWhatsApp();
+      if (tabId === 'dash-gestor') renderChartsGestor();
+    }
+
+    function dispararToastAutomacao(mensagem) {
+      const toast = document.getElementById('automation-toast');
+      document.getElementById('toast-msg').innerText = mensagem;
+      document.getElementById('ultimo-log-automacao').innerText = mensagem;
+      toast.classList.remove('hidden');
+      setTimeout(() => toast.classList.add('hidden'), 5000);
+    }
+
+    // =========================================================================
+    // CAPTAÇÃO DE NOVOS LEADS
+    // =========================================================================
+    function capturarNovoLead(e) {
+      e.preventDefault();
+      const tipo = document.getElementById('lead-tipo').value;
+      const origem = document.getElementById('lead-origem').value;
+      const nome = document.getElementById('lead-nome').value;
+      const empresa = document.getElementById('lead-empresa').value;
+      const impressora = document.getElementById('lead-impressora').value;
+      const consumo = Number(document.getElementById('lead-consumo').value) || 1;
+
+      const valorEst = consumo * (tipo === 'B2B' ? 149 : 189);
+      const novoDeal = {
+        id: Date.now(),
+        contato: nome,
+        empresa: empresa,
+        tipo: tipo,
+        impressora: impressora,
+        etapa: 'QUALIFICACAO_TECNICA', // Já avança automaticamente pois informou impressora e consumo!
+        valor: valorEst,
+        origem: origem
+      };
+      deals.unshift(novoDeal);
+      e.target.reset();
+      switchTab('kanban');
+      dispararToastAutomacao(`Lead "${nome}" capturado e avançado automaticamente para Qualificação Técnica (Impressora identificada: ${impressora}).`);
+    }
+
+    function simularImportacaoLote() {
+      const lote = [
+        { id: Date.now() + 1, contato: 'Dr. André Souza', empresa: 'Lab. Digital Minas', tipo: 'B2B', impressora: 'Phrozen 8K', etapa: 'NOVO_LEAD', valor: 1490, origem: 'CSV CRO-MG' },
+        { id: Date.now() + 2, contato: 'Dra. Beatriz Costa', empresa: 'OrthoCenter BH', tipo: 'B2B', impressora: 'Anycubic M7', etapa: 'NOVO_LEAD', valor: 2235, origem: 'CSV CRO-MG' }
+      ];
+      deals = [...lote, ...deals];
+      switchTab('kanban');
+      dispararToastAutomacao('2 Leads B2B importados via CSV e distribuídos automaticamente via Round-Robin.');
+    }
+
+    // =========================================================================
+    // KANBAN COM EVOLUÇÃO AUTOMÁTICA POR EVENTO
+    // =========================================================================
+    function renderKanban() {
+      const board = document.getElementById('kanban-board');
+      board.innerHTML = '';
+
+      ETAPAS.forEach(etapa => {
+        const cards = deals.filter(d => d.etapa === etapa.id);
+        const totalEtapa = cards.reduce((acc, c) => acc + c.valor, 0);
+
+        const col = document.createElement('div');
+        col.className = `kanban-col bg-slate-900 border-t-2 ${etapa.cor} border-x border-b border-slate-800 rounded-xl p-3 flex flex-col gap-3 shrink-0`;
+        col.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-white">${etapa.nome} (${cards.length})</span>
+            <span class="text-[11px] font-semibold text-slate-400">R$ ${totalEtapa.toLocaleString('pt-BR')}</span>
+          </div>
+          <div class="space-y-2.5">
+            ${cards.map(card => renderCardKanban(card)).join('')}
+          </div>
+        `;
+        board.appendChild(col);
+      });
+    }
+
+    function renderCardKanban(card) {
+      const acaoMap = {
+        'NOVO_LEAD': { label: 'Validar Impressora 3D', prox: 'QUALIFICACAO_TECNICA', evento: 'Perfil técnico validado' },
+        'QUALIFICACAO_TECNICA': { label: 'Enviar Amostra / Perfil', prox: 'AMOSTRA_CALIBRACAO', evento: 'Arquivo de calibração enviado no WA' },
+        'AMOSTRA_CALIBRACAO': { label: 'Gerar Budget Inteligente', prox: 'BUDGET_ENVIADO', evento: 'Budget gerado e enviado' },
+        'BUDGET_ENVIADO': { label: 'Cliente Abriu Budget', prox: 'NEGOCIACAO', evento: 'Abertura de link detectada' },
+        'NEGOCIACAO': { label: 'Aprovar Pedido (Ganho)', prox: 'FECHADO_GANHO', evento: 'Pedido aprovado + Ciclo recompra iniciado' },
+        'FECHADO_GANHO': null
+      };
+
+      const acao = acaoMap[card.etapa];
+      const badgeTipo = card.tipo === 'B2B'
+        ? '<span class="px-1.5 py-0.5 text-[10px] font-bold bg-indigo-500/20 text-indigo-300 rounded">B2B</span>'
+        : '<span class="px-1.5 py-0.5 text-[10px] font-bold bg-cyan-500/20 text-cyan-300 rounded">B2C</span>';
+
+      return `
+        <div class="p-3 bg-slate-950 border border-slate-800 hover:border-slate-700 rounded-xl space-y-2">
+          <div class="flex items-center justify-between">
+            ${badgeTipo}
+            <span class="text-[10px] text-slate-500">${card.origem}</span>
+          </div>
+          <div>
+            <p class="font-bold text-xs text-white">${card.empresa}</p>
+            <p class="text-[11px] text-slate-400">${card.contato} • ${card.impressora}</p>
+          </div>
+          <div class="flex items-center justify-between pt-1 border-t border-slate-900">
+            <span class="text-xs font-bold text-emerald-400">R$ ${card.valor.toLocaleString('pt-BR')}</span>
+            ${acao ? `
+              <button onclick="evoluirCardAutomatico(${card.id}, '${acao.prox}', '${acao.evento}')" class="px-2 py-1 bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white rounded text-[10px] font-semibold transition">
+                <i class="fa-solid fa-bolt mr-1"></i>${acao.label}
+              </button>
+            ` : '<span class="text-[10px] text-emerald-400 font-semibold"><i class="fa-solid fa-rotate mr-1"></i>Ciclo 30d Ativo</span>'}
+          </div>
+        </div>
+      `;
+    }
+
+    function evoluirCardAutomatico(cardId, novaEtapa, eventoDesc) {
+      const idx = deals.findIndex(d => d.id === cardId);
+      if (idx > -1) {
+        deals[idx].etapa = novaEtapa;
+        renderKanban();
+        dispararToastAutomacao(`[${deals[idx].empresa}] ${eventoDesc} → Card movido para ${novaEtapa}.`);
+      }
+    }
+
+    // =========================================================================
+    // GERADOR DE BUDGET (B2B/B2C + UPSELL & CROSS-SELL)
+    // =========================================================================
+    function renderBudget() {
+      const lista = document.getElementById('budget-catalogo-lista');
+      const tipo = document.getElementById('budget-tipo-cliente').value;
+
+      lista.innerHTML = CATALOGO.map((item, idx) => {
+        const preco = tipo === 'B2B' ? item.b2b : item.b2c;
+        return `
+          <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between gap-3">
+            <div>
+              <p class="text-xs font-bold text-white">${item.nome}</p>
+              <p class="text-[11px] text-slate-400">SKU: ${item.sku} • Peso: ${item.kg}kg • Unitário (${tipo}): <strong class="text-cyan-400">R$ ${preco.toFixed(2)}</strong></p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="alterarQtdBudget(${idx}, -1)" class="w-7 h-7 rounded bg-slate-800 hover:bg-slate-700 text-white font-bold">-</button>
+              <span class="w-6 text-center text-xs font-bold">${item.qtd}</span>
+              <button onclick="alterarQtdBudget(${idx}, 1)" class="w-7 h-7 rounded bg-cyan-600 hover:bg-cyan-500 text-white font-bold">+</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      recalcularBudget();
+    }
+
+    function alterarQtdBudget(idx, delta) {
+      CATALOGO[idx].qtd = Math.max(0, CATALOGO[idx].qtd + delta);
+      renderBudget();
+    }
+
+    function recalcularBudget() {
+      const tipo = document.getElementById('budget-tipo-cliente').value;
+      let total = 0;
+      let peso = 0;
+      const sugestoes = [];
+
+      CATALOGO.forEach(item => {
+        if (item.qtd > 0) {
+          const preco = tipo === 'B2B' ? item.b2b : item.b2c;
+          total += preco * item.qtd;
+          peso += item.kg * item.qtd;
+
+          // Regra Upsell: >= 3 frascos de 1kg -> sugerir Bombona 5kg
+          if (item.sku === 'Q3D-MOD-1KG' && item.qtd >= 3) {
+            sugestoes.push({
+              tipo: 'UPSELL DE VOLUME',
+              cor: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+              titulo: 'Migrar para Bombona 5kg (Economia de 14%/kg)',
+              desc: `Cliente cotando ${item.qtd}kg em frascos avulsos. Ofertar Bombona 5kg aumenta sua margem líquida e fideliza o estoque.`,
+              acaoSku: 'Q3D-MOD-5KG'
+            });
+          }
+
+          // Regra Cross-sell
+          item.cross.forEach(csSku => {
+            const prodCs = CATALOGO.find(p => p.sku === csSku);
+            if (prodCs && prodCs.qtd === 0 && !sugestoes.some(s => s.acaoSku === csSku)) {
+              sugestoes.push({
+                tipo: 'CROSS-SELL TÉCNICO',
+                cor: 'border-purple-500/40 bg-purple-500/10 text-purple-300',
+                titulo: `Adicionar: ${prodCs.nome}`,
+                desc: `Alta sinergia clínica com ${item.nome}. Aumenta o ticket em R$ ${(tipo === 'B2B' ? prodCs.b2b : prodCs.b2c).toFixed(2)}.`,
+                acaoSku: csSku
+              });
+            }
+          });
+        }
+      });
+
+      document.getElementById('budget-peso').innerText = peso.toFixed(1) + ' kg';
+      document.getElementById('budget-total').innerText = 'R$ ' + total.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+
+      const limiteFrete = tipo === 'B2B' ? 1200 : 450;
+      document.getElementById('budget-frete-badge').innerText = total >= limiteFrete
+        ? '✓ Elegível para Frete Grátis Sul/Sudeste'
+        : `Faltam R$ ${(limiteFrete - total).toFixed(2)} para Frete Grátis`;
+
+      const painel = document.getElementById('painel-sugestoes-venda');
+      painel.innerHTML = sugestoes.length
+        ? sugestoes.map(s => `
+            <div class="p-3 rounded-xl border ${s.cor} space-y-1.5">
+              <span class="text-[10px] font-bold uppercase">${s.tipo}</span>
+              <p class="font-bold text-white">${s.titulo}</p>
+              <p class="text-slate-300 text-[11px]">${s.desc}</p>
+              <button onclick="adicionarSugestaoBudget('${s.acaoSku}')" class="mt-1 px-2.5 py-1 bg-slate-900 hover:bg-slate-800 text-white rounded text-[11px] font-semibold">
+                + Incluir no Budget
+              </button>
+            </div>
+          `).join('')
+        : '<p class="text-slate-400">Adicione itens ao orçamento para ativar as recomendações de Upsell e Cross-Sell.</p>';
+    }
+
+    function adicionarSugestaoBudget(sku) {
+      const idx = CATALOGO.findIndex(p => p.sku === sku);
+      if (idx > -1) {
+        CATALOGO[idx].qtd += 1;
+        renderBudget();
+      }
+    }
+
+    function aprovarEEnviarBudgetWhatsApp() {
+      const totalTxt = document.getElementById('budget-total').innerText;
+      abrirWhatsAppComTemplate('Dra. Camila Mendes', `Olá Dra. Camila! Segue o link do seu Budget Quantum 3D atualizado no valor total de ${totalTxt} (com condição especial e parâmetros técnicos inclusos). Podemos confirmar o faturamento?`);
+      dispararToastAutomacao(`Budget (${totalTxt}) enviado via WhatsApp → Card movido para "Budget Enviado".`);
+    }
+
+    // =========================================================================
+    // CHAT WHATSAPP INTEGRADO
+    // =========================================================================
+    function renderWhatsApp() {
+      const lista = document.getElementById('wa-lista-contatos');
+      lista.innerHTML = deals.slice(0, 4).map((d, i) => `
+        <div class="p-3 rounded-xl border ${i === 3 ? 'bg-slate-800 border-cyan-500/40' : 'bg-slate-950 border-slate-800'} cursor-pointer">
+          <div class="flex justify-between items-center">
+            <p class="font-bold text-xs text-white">${d.contato}</p>
+            <span class="text-[10px] text-emerald-400">online</span>
+          </div>
+          <p class="text-[11px] text-slate-400 truncate">${d.empresa} • ${d.tipo}</p>
+        </div>
+      `).join('');
+
+      const box = document.getElementById('wa-mensagens-box');
+      box.innerHTML = chatMensagens.map(m => `
+        <div class="flex ${m.dir === 'OUT' ? 'justify-end' : 'justify-start'}">
+          <div class="max-w-md p-3 rounded-2xl ${m.dir === 'OUT' ? 'bg-emerald-700/40 border border-emerald-500/30 text-white' : 'bg-slate-800 text-slate-200'}">
+            <p>${m.texto}</p>
+            <p class="text-[10px] text-slate-400 text-right mt-1">${m.hora}</p>
+          </div>
+        </div>
+      `).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function inserirTemplateWA(texto) {
+      document.getElementById('wa-input-msg').value = texto;
+    }
+
+    function enviarMensagemWA() {
+      const input = document.getElementById('wa-input-msg');
+      if (!input.value.trim()) return;
+      chatMensagens.push({ dir: 'OUT', texto: input.value, hora: 'Agora' });
+      input.value = '';
+      renderWhatsApp();
+    }
+
+    function abrirWhatsAppComTemplate(nomeContato, texto) {
+      switchTab('whatsapp');
+      document.getElementById('wa-chat-nome').innerText = nomeContato;
+      document.getElementById('wa-input-msg').value = texto;
+    }
+
+    function simularRespostaClienteWA() {
+      chatMensagens.push({ dir: 'IN', texto: 'Perfeito! Pode fechar o pedido nesse orçamento e mandar o link de pagamento.', hora: 'Agora' });
+      renderWhatsApp();
+      evoluirCardAutomatico(4, 'FECHADO_GANHO', 'Intenção de fechamento detectada no WhatsApp');
+    }
+
+    // =========================================================================
+    // GRÁFICOS DO GESTOR COMERCIAL (CHART.JS)
+    // =========================================================================
+    let chartsRendered = false;
+    function renderChartsGestor() {
+      if (chartsRendered) return;
+      chartsRendered = true;
+
+      new Chart(document.getElementById('chartReceitaCanal'), {
+        type: 'bar',
+        data: {
+          labels: ['Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'],
+          datasets: [
+            { label: 'B2B Laboratórios (R$ mil)', data: [110, 125, 132, 145, 152, 160], backgroundColor: '#06b6d4', borderRadius: 6 },
+            { label: 'B2C Clínicas (R$ mil)', data: [58, 64, 70, 74, 81, 88.9], backgroundColor: '#10b981', borderRadius: 6 }
+          ]
+        },
+        options: { plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } }, scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' } } } }
+      });
+
+      new Chart(document.getElementById('chartPosicionamento'), {
+        type: 'radar',
+        data: {
+          labels: ['Resina Modelos Lavável', 'Guia Cirúrgico Bio', 'Provisórios A1/A2', 'Placas Oclusais', 'Gengiva Artificial'],
+          datasets: [
+            { label: 'Quantum 3D (Score Valor/Conversão)', data: [88, 79, 74, 82, 76], borderColor: '#06b6d4', backgroundColor: 'rgba(6, 182, 212, 0.2)' },
+            { label: 'Média Concorrentes', data: [72, 68, 70, 65, 62], borderColor: '#94a3b8', backgroundColor: 'rgba(148, 163, 184, 0.1)' }
+          ]
+        },
+        options: { scales: { r: { angleLines: { color: '#334155' }, grid: { color: '#334155' }, pointLabels: { color: '#cbd5e1', font: { size: 10 } }, ticks: { display: false } } }, plugins: { legend: { labels: { color: '#cbd5e1', font: { size: 11 } } } } }
+      });
+    }
+  </script>
+</body>
+</html>
