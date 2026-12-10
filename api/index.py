@@ -2,17 +2,7 @@ import os, json, uuid, ssl, time
 from urllib.parse import urlparse, unquote
 from datetime import datetime, timedelta, timezone, date
 from typing import List, Optional, Dict, Any
-import scramp
-if not hasattr(scramp, "make_channel_binding"):
-    def _make_channel_binding(name, ssl_socket):
-        if name == "tls-server-end-point" and ssl_socket is not None:
-            import hashlib
-            cert_der = ssl_socket.getpeercert(binary_form=True)
-            if cert_der:
-                return name, hashlib.sha256(cert_der).digest()
-        return None
-    scramp.make_channel_binding = _make_channel_binding
-import pg8000.native
+import urllib.request, urllib.error
 from fastapi import FastAPI, HTTPException, Depends, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -79,40 +69,71 @@ def calcular_budget_inteligente(tipo_cliente: str, itens: List[Dict[str, Any]], 
         "subtotal": round(subtotal, 2)
     }
 
+class NeonHttpConnection:
+    def __init__(self, conn_str: str):
+        parsed = urlparse(conn_str)
+        host = parsed.hostname or ""
+        # Neon Serverless HTTP endpoint usa o host direto (sem -pooler) na porta 443 HTTPS
+        if "-pooler." in host:
+            host = host.replace("-pooler.", ".")
+        self.endpoint = f"https://{host}/sql"
+        self.conn_str = conn_str
+        self.columns = []
+
+    def run(self, sql: str, **params):
+        # Converte placeholders :param do estilo pg8000 para $1, $2... do PostgreSQL
+        ordered_params = []
+        import re
+        def repl(match):
+            key = match.group(1)
+            if key not in params:
+                return match.group(0)
+            val = params[key]
+            ordered_params.append(val)
+            return f"${len(ordered_params)}"
+
+        pg_sql = re.sub(r'(?<!:):([a-zA-Z_][a-zA-Z0-9_]*)', repl, sql)
+        payload = json.dumps({"query": pg_sql, "params": ordered_params}, default=str).encode("utf-8")
+
+        req = urllib.request.Request(
+            self.endpoint,
+            data=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Neon-Connection-String": self.conn_str
+            },
+            method="POST"
+        )
+
+        last_err = None
+        for attempt in range(1, 4):
+            try:
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    body = json.loads(resp.read().decode("utf-8"))
+                    fields = body.get("fields", [])
+                    self.columns = [{"name": f["name"]} for f in fields]
+                    raw_rows = body.get("rows", [])
+                    col_names = [f["name"] for f in fields]
+                    return [[r.get(c) for c in col_names] for r in raw_rows]
+            except urllib.error.HTTPError as e:
+                err_body = e.read().decode("utf-8", errors="ignore")
+                raise HTTPException(status_code=400, detail=f"Erro SQL Neon: {err_body}")
+            except Exception as e:
+                last_err = e
+                if attempt < 3:
+                    time.sleep(1.0 * attempt)
+        raise HTTPException(status_code=503, detail=f"Falha ao comunicar com Neon HTTP: {str(last_err)}")
+
+    def close(self):
+        pass
+
 def get_db(retries: int = 3):
     raw = (os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "").strip().strip("'").strip('"')
     if raw.startswith("psql "):
         raw = raw[5:].strip().strip("'").strip('"')
     if not raw:
         raise HTTPException(status_code=500, detail="DATABASE_URL não configurada na Vercel.")
-
-    parsed = urlparse(raw)
-    host = parsed.hostname or ""
-    if ".neon.tech" in host and "-pooler." not in host:
-        parts = host.split(".", 1)
-        host = f"{parts[0]}-pooler.{parts[1]}"
-
-    ssl_ctx = ssl.create_default_context()
-    ssl_ctx.check_hostname = False
-    ssl_ctx.verify_mode = ssl.CERT_NONE
-
-    last_err = None
-    for attempt in range(1, retries + 1):
-        try:
-            return pg8000.native.Connection(
-                user=unquote(parsed.username or ""),
-                password=unquote(parsed.password or ""),
-                host=host,
-                port=parsed.port or 5432,
-                database=(parsed.path or "/neondb").lstrip("/"),
-                ssl_context=ssl_ctx,
-                timeout=15
-            )
-        except Exception as e:
-            last_err = e
-            if attempt < retries:
-                time.sleep(1.0 * attempt)
-    raise HTTPException(status_code=503, detail=f"Banco Neon indisponível após {retries} tentativas: {str(last_err)}")
+    return NeonHttpConnection(raw)
 
 def rows_to_dicts(conn, rows):
     cols = [c["name"] for c in conn.columns]
