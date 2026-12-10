@@ -345,10 +345,50 @@ def require_roles(allowed_roles: List[str]):
 @app.get("/api/health")
 def health_check():
     conn = get_db()
-    ensure_schema_evolutions(conn)
-    u_cnt = conn.run("SELECT COUNT(*) FROM users;")[0][0]
+    erros_schema = []
+    comandos = [
+        ("seq_deals", "CREATE SEQUENCE IF NOT EXISTS seq_oportunidade_numero START WITH 1001 INCREMENT BY 1;"),
+        ("col_num_op", "ALTER TABLE deals ADD COLUMN IF NOT EXISTS numero_oportunidade BIGINT;"),
+        ("def_num_op", "ALTER TABLE deals ALTER COLUMN numero_oportunidade SET DEFAULT nextval('seq_oportunidade_numero');"),
+        ("upd_num_op", "UPDATE deals SET numero_oportunidade = nextval('seq_oportunidade_numero') WHERE numero_oportunidade IS NULL;"),
+        ("col_gestor_id", "ALTER TABLE users ADD COLUMN IF NOT EXISTS gestor_id UUID REFERENCES users(id) ON DELETE SET NULL;"),
+        ("col_logs_text", "ALTER TABLE automation_logs ALTER COLUMN evento_gatilho TYPE TEXT;"),
+        ("col_log_transp", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS transportadora VARCHAR(120);"),
+        ("col_log_prev", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_prevista_entrega DATE;"),
+        ("col_log_sep", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_separacao_em TIMESTAMPTZ;"),
+        ("col_log_desp", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_despacho_em TIMESTAMPTZ;"),
+        ("col_log_ent", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_entrega_cliente TIMESTAMPTZ;"),
+        ("col_log_rec", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS recebedor_nome VARCHAR(120);"),
+        ("col_log_sla", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS entregue_no_prazo BOOLEAN DEFAULT TRUE;"),
+        ("col_log_obs", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS observacao_logistica TEXT;")
+    ]
+    for nome_cmd, sql_cmd in comandos:
+        try:
+            conn.run(sql_cmd)
+        except Exception as e:
+            erros_schema.append({nome_cmd: str(e)})
+
+    parsed_db = urlparse(conn.conn_str)
+    u_rows = conn.run("SELECT nome, email, perfil, ativo FROM users ORDER BY perfil, nome;")
+    users_list = rows_to_dicts(conn, u_rows)
+    acc_cnt = conn.run("SELECT COUNT(*) FROM accounts;")[0][0]
     d_cnt = conn.run("SELECT COUNT(*) FROM deals;")[0][0]
-    return {"status": "online", "database": "Neon Connected", "users": u_cnt, "deals": d_cnt}
+    bo_cnt = conn.run("SELECT COUNT(*) FROM billing_orders;")[0][0]
+
+    return {
+        "status": "online",
+        "build_version": "v5.1-sync-verified",
+        "neon_host": parsed_db.hostname,
+        "neon_database": (parsed_db.path or "").lstrip("/"),
+        "schema_errors": erros_schema,
+        "counts": {
+            "users": len(users_list),
+            "accounts": acc_cnt,
+            "deals": d_cnt,
+            "billing_orders": bo_cnt
+        },
+        "users_in_db": users_list
+    }
 
 @app.post("/api/auth/login")
 def login(payload: LoginRequest):

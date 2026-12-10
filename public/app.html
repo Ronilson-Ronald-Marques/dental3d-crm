@@ -27,7 +27,7 @@
           <span class="font-bold text-base">Dental3D CRM</span>
           <span class="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 font-medium">Quantum 3D</span>
         </div>
-        <p class="text-[11px] text-slate-400">Comercial • Faturamento • Logística & Recorrência</p>
+        <p id="header-sync-status" class="text-[11px] text-slate-400">Verificando sincronização Neon...</p>
       </div>
     </div>
 
@@ -1799,6 +1799,20 @@
       'faturista': 'faturamento',
       'logistica': 'logistica'
     };
+        async function verificarStatusDeployEBanco() {
+      try {
+        const res = await fetch('/api/health?t=' + Date.now());
+        const h = await res.json();
+        const el = document.getElementById('header-sync-status');
+        if (el && h.status === 'online') {
+          el.innerHTML = `<span class="text-emerald-400 font-semibold">● ${h.build_version}</span> • Neon (${h.counts.accounts} clientes, ${h.counts.deals} ops, ${h.counts.billing_orders} pedidos)`;
+        }
+      } catch (e) {
+        const el = document.getElementById('header-sync-status');
+        if (el) el.innerHTML = '<span class="text-red-400 font-semibold">● Falha de conexão com API/Neon</span>';
+      }
+    }
+    verificarStatusDeployEBanco();
     switchTab(homePorPerfil[CURRENT_USER.perfil] || 'dash-vendedor');
   </script>
 </body>
