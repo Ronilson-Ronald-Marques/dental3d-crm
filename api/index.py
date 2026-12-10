@@ -447,6 +447,81 @@ def criar_usuario(payload: UserCreateRequest, user: dict = Depends(require_roles
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+
+class UserUpdateRequest(BaseModel):
+    nome: str
+    email: str
+    perfil: str
+    meta_mensal: float = 0.0
+    comissao_percent: float = 3.0
+    ativo: bool = True
+    nova_senha: Optional[str] = None
+
+class ProductUpdateRequest(BaseModel):
+    sku: str
+    nome: str
+    categoria: str
+    peso_liquido_kg: float
+    preco_b2c: float
+    preco_b2b: float
+    registro_anvisa: Optional[str] = None
+    ativo: bool = True
+
+@app.patch("/api/admin/users/{user_id}")
+def atualizar_usuario(user_id: str, payload: UserUpdateRequest, user: dict = Depends(require_roles(["admin", "gestor"]))):
+    if payload.perfil not in ("admin", "gestor", "vendedor", "faturista"):
+        raise HTTPException(status_code=400, detail="Perfil inválido")
+    conn = get_db()
+    try:
+        if payload.nova_senha and payload.nova_senha.strip():
+            rows = conn.run("""
+                UPDATE users
+                SET nome = :nome, email = :em, perfil = :perfil, meta_mensal = :meta,
+                    comissao_percent = :com, ativo = :ativo, senha_hash = :senha
+                WHERE id = :uid AND tenant_id = :tid
+                RETURNING id::text, nome, email, perfil, meta_mensal::float, comissao_percent::float, ativo;
+            """, nome=payload.nome, em=payload.email.lower().strip(), perfil=payload.perfil,
+                 meta=payload.meta_mensal, com=payload.comissao_percent, ativo=payload.ativo,
+                 senha=payload.nova_senha.strip(), uid=user_id, tid=user["tenant_id"])
+        else:
+            rows = conn.run("""
+                UPDATE users
+                SET nome = :nome, email = :em, perfil = :perfil, meta_mensal = :meta,
+                    comissao_percent = :com, ativo = :ativo
+                WHERE id = :uid AND tenant_id = :tid
+                RETURNING id::text, nome, email, perfil, meta_mensal::float, comissao_percent::float, ativo;
+            """, nome=payload.nome, em=payload.email.lower().strip(), perfil=payload.perfil,
+                 meta=payload.meta_mensal, com=payload.comissao_percent, ativo=payload.ativo,
+                 uid=user_id, tid=user["tenant_id"])
+        if not rows:
+            raise HTTPException(status_code=404, detail="Usuário não encontrado")
+        return rows_to_dicts(conn, rows)[0]
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.patch("/api/products/{product_id}")
+def atualizar_produto(product_id: str, payload: ProductUpdateRequest, user: dict = Depends(require_roles(["admin", "gestor"]))):
+    conn = get_db()
+    try:
+        rows = conn.run("""
+            UPDATE products
+            SET sku = :sku, nome = :nome, categoria = :cat, peso_liquido_kg = :peso,
+                preco_b2c = :b2c, preco_b2b = :b2b, registro_anvisa = :anvisa, ativo = :ativo
+            WHERE id = :pid AND tenant_id = :tid
+            RETURNING id::text, sku, nome, categoria, peso_liquido_kg::float, preco_b2c::float, preco_b2b::float, registro_anvisa, ativo;
+        """, sku=payload.sku.upper().strip(), nome=payload.nome, cat=payload.categoria,
+             peso=payload.peso_liquido_kg, b2c=payload.preco_b2c, b2b=payload.preco_b2b,
+             anvisa=payload.registro_anvisa, ativo=payload.ativo, pid=product_id, tid=user["tenant_id"])
+        if not rows:
+            raise HTTPException(status_code=404, detail="Produto não encontrado")
+        return rows_to_dicts(conn, rows)[0]
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
 @app.get("/api/products")
 def listar_produtos(user: dict = Depends(get_current_user)):
     conn = get_db()
