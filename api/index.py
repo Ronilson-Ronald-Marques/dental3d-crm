@@ -346,14 +346,27 @@ def obter_resumo_dashboards(user: dict = Depends(get_current_user)):
     """, tid=tid)
     por_etapa = rows_to_dicts(conn, r_etapas)
 
-    # 2. Ranking de Vendedores (Gestor)
+    # 2. Ranking de Vendedores (Gestor) - Vendas Concluídas (Faturadas + Fechadas Ganhas)
     r_rank = conn.run("""
         SELECT u.id::text, u.nome, u.meta_mensal::float, u.comissao_percent::float,
-               COALESCE((SELECT SUM(bo.valor_faturado) FROM billing_orders bo WHERE bo.vendedor_id = u.id), 0)::float AS realizado,
-               COALESCE((SELECT SUM(d.valor_estimado) FROM deals d WHERE d.user_id = u.id AND d.etapa NOT IN ('FECHADO_GANHO', 'FECHADO_PERDIDO')), 0)::float AS pipeline_ativo,
-               (SELECT COUNT(*) FROM accounts a WHERE a.owner_id = u.id)::int AS total_clientes
+               COALESCE((
+                   SELECT SUM(d.valor_estimado)
+                   FROM deals d
+                   WHERE d.user_id = u.id AND d.tenant_id = :tid AND d.etapa = 'FECHADO_GANHO'
+               ), 0)::float AS realizado,
+               (
+                   SELECT COUNT(*)::int
+                   FROM deals d
+                   WHERE d.user_id = u.id AND d.tenant_id = :tid AND d.etapa = 'FECHADO_GANHO'
+               ) AS qtd_vendas_concluidas,
+               COALESCE((
+                   SELECT SUM(d.valor_estimado)
+                   FROM deals d
+                   WHERE d.user_id = u.id AND d.tenant_id = :tid AND d.etapa NOT IN ('FECHADO_GANHO', 'FECHADO_PERDIDO')
+               ), 0)::float AS pipeline_ativo,
+               (SELECT COUNT(*)::int FROM accounts a WHERE a.owner_id = u.id AND a.tenant_id = :tid) AS total_clientes
         FROM users u
-        WHERE u.tenant_id = :tid AND u.ativo = TRUE AND u.perfil IN ('vendedor', 'gestor')
+        WHERE u.tenant_id = :tid AND u.ativo = TRUE AND u.perfil IN ('vendedor', 'gestor', 'admin')
         ORDER BY realizado DESC, pipeline_ativo DESC;
     """, tid=tid)
     ranking_vendedores = rows_to_dicts(conn, r_rank)

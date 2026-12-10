@@ -320,15 +320,29 @@
         </div>
       </div>
 
-      <!-- RANKING DE VENDEDORES & GRÁFICOS -->
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- RANKING DE VENDEDORES, GRÁFICO DE PIZZA & ETAPAS -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl space-y-3">
-          <h3 class="text-sm font-bold text-white"><i class="fa-solid fa-ranking-star text-amber-400 mr-1.5"></i>Performance por Vendedor Responsável</h3>
-          <div id="tabela-ranking-vendedores" class="space-y-2 text-xs"></div>
+          <h3 class="text-sm font-bold text-white"><i class="fa-solid fa-ranking-star text-amber-400 mr-1.5"></i>Ranking por Vendedor</h3>
+          <div id="tabela-ranking-vendedores" class="space-y-2 text-xs max-h-72 overflow-y-auto"></div>
         </div>
-        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl">
-          <h3 class="text-sm font-bold text-white mb-2">Distribuição do Pipeline por Etapa (R$)</h3>
-          <canvas id="chartEtapasFunil" height="170"></canvas>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl flex flex-col justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-white"><i class="fa-solid fa-chart-pie text-emerald-400 mr-1.5"></i>Vendas Concluídas por Vendedor</h3>
+            <p class="text-[11px] text-slate-400 mb-2">Passe o mouse sobre as fatias para ver R$ e %</p>
+          </div>
+          <div class="relative h-60 w-full flex items-center justify-center">
+            <canvas id="chartPizzaVendedores"></canvas>
+          </div>
+        </div>
+        <div class="bg-slate-900 border border-slate-800 p-5 rounded-2xl flex flex-col justify-between">
+          <div>
+            <h3 class="text-sm font-bold text-white"><i class="fa-solid fa-chart-column text-cyan-400 mr-1.5"></i>Pipeline por Etapa (R$)</h3>
+            <p class="text-[11px] text-slate-400 mb-2">Volume financeiro distribuído no funil</p>
+          </div>
+          <div class="relative h-60 w-full flex items-center justify-center">
+            <canvas id="chartEtapasFunil"></canvas>
+          </div>
         </div>
       </div>
 
@@ -691,6 +705,58 @@
         }).join('') || '<p class="text-slate-500">Nenhum vendedor ativo.</p>';
       }
 
+      // Gráfico de Pizza Interativo: Vendas Concluídas por Vendedor
+      const canvasPizza = document.getElementById('chartPizzaVendedores');
+      if (canvasPizza && !document.getElementById('view-dash-gestor').classList.contains('hidden')) {
+        if (window.chartPizzaVendedoresInstance) window.chartPizzaVendedoresInstance.destroy();
+        const vendedoresComVenda = g.ranking_vendedores.filter(v => Number(v.realizado) > 0);
+        const pizzaLabels = vendedoresComVenda.length
+          ? vendedoresComVenda.map(v => `${v.nome.split(' ')[0]} (${v.qtd_vendas_concluidas || 0}v)`)
+          : ['Nenhuma venda concluída ainda'];
+        const pizzaValores = vendedoresComVenda.length
+          ? vendedoresComVenda.map(v => Number(v.realizado))
+          : [1];
+        const pizzaCores = vendedoresComVenda.length
+          ? ['#10b981', '#06b6d4', '#f59e0b', '#8b5cf6', '#ec4899', '#3b82f6']
+          : ['#1e293b'];
+
+        window.chartPizzaVendedoresInstance = new Chart(canvasPizza, {
+          type: 'doughnut',
+          data: {
+            labels: pizzaLabels,
+            datasets: [{
+              data: pizzaValores,
+              backgroundColor: pizzaCores,
+              borderColor: '#0f172a',
+              borderWidth: 3,
+              hoverOffset: 8
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '55%',
+            plugins: {
+              legend: {
+                position: 'bottom',
+                labels: { color: '#cbd5e1', font: { size: 11 }, padding: 12 }
+              },
+              tooltip: {
+                callbacks: {
+                  label: function(ctx) {
+                    if (!vendedoresComVenda.length) return ' R$ 0,00 (0%)';
+                    const totalGeral = pizzaValores.reduce((a, b) => a + b, 0);
+                    const val = Number(ctx.raw || 0);
+                    const pct = totalGeral > 0 ? ((val / totalGeral) * 100).toFixed(1) : '0.0';
+                    return ` ${fmtBRL(val)} (${pct}%)`;
+                  }
+                }
+              }
+            }
+          }
+        });
+      }
+
       // Gráfico de Etapas Reais
       const canvasEtapas = document.getElementById('chartEtapasFunil');
       if (canvasEtapas && !document.getElementById('view-dash-gestor').classList.contains('hidden')) {
@@ -701,9 +767,17 @@
           type: 'bar',
           data: {
             labels: labels.length ? labels : ['Sem Oportunidades'],
-            datasets: [{ label: 'Valor (R$)', data: valores.length ? valores : [0], backgroundColor: '#06b6d4' }]
+            datasets: [{ label: 'Valor (R$)', data: valores.length ? valores : [0], backgroundColor: '#06b6d4', borderRadius: 6 }]
           },
-          options: { plugins: { legend: { display: false } } }
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { ticks: { color: '#94a3b8', font: { size: 10 } } },
+              y: { ticks: { color: '#94a3b8', font: { size: 10 } } }
+            }
+          }
         });
       }
 
@@ -966,8 +1040,14 @@
     }
 
     async function carregarClientes() {
-      const res = await fetch('/api/accounts', { headers: { 'Authorization': `Bearer ${token}` } });
-      clientesListaCache = await res.json();
+      const [resAcc, resDeals] = await Promise.all([
+        fetch('/api/accounts', { headers: { 'Authorization': `Bearer ${token}` } }),
+        fetch('/api/deals', { headers: { 'Authorization': `Bearer ${token}` } })
+      ]);
+      clientesListaCache = await resAcc.json();
+      if (resDeals.ok) {
+        dealsCache = await resDeals.json();
+      }
 
       // Popula o Combolist (datalist) com Clientes Base e Novos Leads/Prospects
       const datalist = document.getElementById('datalist-clientes-existentes');
@@ -1016,6 +1096,23 @@
                     <p class="text-slate-300"><i class="fa-solid fa-user-tie text-cyan-400 mr-1"></i>Vendedor: <strong class="text-amber-300">${c.vendedor_responsavel}</strong></p>
                     <p class="text-slate-400">Consumo: <strong class="text-white">${c.consumo_estimado_kg_mes} kg/mês</strong> • Pedidos: <strong class="text-emerald-400">${c.total_pedidos_historico}</strong></p>
                   </div>
+                  ${(() => {
+                    const opsCliente = (dealsCache || []).filter(d => d.account_id === c.id);
+                    if (!opsCliente.length) return '';
+                    return `
+                      <div class="p-2 rounded bg-slate-900/70 border border-slate-800/80 space-y-1 text-[10px]">
+                        <p class="font-bold text-slate-400 uppercase">Oportunidades Vinculadas (${opsCliente.length}):</p>
+                        ${opsCliente.map(op => `
+                          <div class="flex items-center justify-between gap-1 bg-slate-950 px-2 py-1 rounded border border-slate-800">
+                            <span class="truncate text-slate-300" title="${op.titulo}">${op.etapa} • <strong class="text-emerald-400">${fmtBRL(op.valor_estimado)}</strong></span>
+                            <button onclick="excluirDealDeQualquerVisao('${op.id}', '${c.empresa_clinica.replace(/'/g, "\\'")}')" title="Excluir Oportunidade" class="text-slate-400 hover:text-red-400 px-1 shrink-0 transition">
+                              <i class="fa-solid fa-trash-can"></i>
+                            </button>
+                          </div>
+                        `).join('')}
+                      </div>
+                    `;
+                  })()}
                 </div>
 
                 <div class="pt-2 border-t border-slate-900 flex flex-wrap items-center justify-between gap-1.5">
@@ -1228,7 +1325,7 @@
                     <span class="font-bold text-emerald-400">${fmtBRL(c.valor_estimado)}</span>
                     <div class="flex items-center gap-1">
                       <button onclick="abrirChatDoDeal('${c.account_id}')" title="WhatsApp" class="px-1.5 py-1 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white rounded text-[10px]"><i class="fa-brands fa-whatsapp"></i></button>
-                      <button onclick="excluirDealKanban('${c.id}', '${c.empresa_clinica.replace(/'/g, "\\'")}')" title="Excluir Oportunidade de Negócio" class="px-1.5 py-1 bg-slate-800 hover:bg-red-700 text-slate-400 hover:text-white rounded text-[10px] transition"><i class="fa-solid fa-trash-can"></i></button>
+                      <button onclick="excluirDealDeQualquerVisao('${c.id}', '${c.empresa_clinica.replace(/'/g, "\\'")}')" title="Excluir Oportunidade de Negócio" class="px-1.5 py-1 bg-slate-800 hover:bg-red-700 text-slate-400 hover:text-white rounded text-[10px] transition"><i class="fa-solid fa-trash-can"></i></button>
                       ${!isFinal ? `
                         <button onclick="abrirModalPerda('${c.id}', '${c.empresa_clinica.replace(/'/g, "\\'")}')" title="Oportunidade Perdida" class="px-1.5 py-1 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white rounded text-[10px]"><i class="fa-solid fa-xmark"></i></button>
                         <button onclick="moverEtapaDeal('${c.id}', '${proxEtapa.id}', '${c.empresa_clinica.replace(/'/g, "\\'")}')" class="px-2 py-1 bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white rounded text-[10px] font-semibold transition">
@@ -1245,6 +1342,22 @@
       }).join('');
     }
 
+        // =========================================================================
+    // SINCRONIZAÇÃO AUTOMÁTICA GLOBAL DE TODAS AS VISÕES
+    // =========================================================================
+    async function sincronizarVisaoGlobal() {
+      const tarefas = [
+        carregarDealsKanban(),
+        carregarClientes(),
+        carregarDashboardsReais(),
+        carregarFilaFaturamento()
+      ];
+      if (['admin', 'gestor'].includes(CURRENT_USER.perfil)) {
+        tarefas.push(carregarAuditoriaGestor());
+      }
+      await Promise.allSettled(tarefas);
+    }
+
     async function moverEtapaDeal(dealId, novaEtapa, empresa) {
       const res = await fetch(`/api/deals/${dealId}/etapa`, {
         method: 'PATCH',
@@ -1252,17 +1365,18 @@
         body: JSON.stringify({ etapa: novaEtapa })
       });
       if (res.ok) {
-        await carregarDealsKanban();
-        if (novaEtapa === 'FECHADO_GANHO') {
-          showToast(`Venda Fechada! "${empresa}" agora é CLIENTE BASE (Ativo) e o pedido foi enviado ao Faturamento!`);
+        await sincronizarVisaoGlobal();
+        if (novaEtapa === 'QUALIFICACAO_TECNICA') {
+          showToast(`"${empresa}" qualificado: classificação evoluída para PROSPECT!`);
+        } else if (novaEtapa === 'FECHADO_GANHO') {
+          showToast(`Venda Fechada! "${empresa}" agora é CLIENTE BASE e o pedido seguiu para Faturamento!`);
         } else {
-          showToast(`Oportunidade "${empresa}" movida para ${novaEtapa}.`);
+          showToast(`Oportunidade "${empresa}" avançada para ${novaEtapa} e visão atualizada!`);
         }
       }
     }
 
-    
-    async function excluirDealKanban(dealId, empresa) {
+    async function excluirDealDeQualquerVisao(dealId, empresa) {
       if (!confirm(`Tem certeza que deseja excluir permanentemente a oportunidade de negócio de "${empresa}"?`)) {
         return;
       }
@@ -1272,21 +1386,28 @@
       });
       const data = await res.json();
       if (res.ok) {
-        await carregarDealsKanban();
-        showToast(`Oportunidade de "${empresa}" excluída com sucesso!`);
+        await sincronizarVisaoGlobal();
+        showToast(`Oportunidade de "${empresa}" excluída e visão atualizada!`);
       } else {
         showToast(`Não foi possível excluir: ${data.detail}`);
       }
     }
+
     function abrirModalPerda(dealId, empresa) {
       document.getElementById('perda-deal-id').value = dealId;
       document.getElementById('perda-empresa').value = empresa;
+      document.getElementById('perda-concorrente').value = '';
+      document.getElementById('perda-preco').value = '';
       document.getElementById('modal-perda').classList.remove('hidden');
     }
 
     async function confirmarOportunidadePerdida() {
       const dealId = document.getElementById('perda-deal-id').value;
       const empresa = document.getElementById('perda-empresa').value;
+
+      // Fecha a tela/modal imediatamente ao confirmar
+      document.getElementById('modal-perda').classList.add('hidden');
+
       const res = await fetch(`/api/deals/${dealId}/etapa`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
@@ -1298,9 +1419,8 @@
         })
       });
       if (res.ok) {
-        document.getElementById('modal-perda').classList.add('hidden');
-        await carregarDealsKanban();
-        showToast(`Oportunidade de "${empresa}" encerrada como Perdida.`);
+        await sincronizarVisaoGlobal();
+        showToast(`Oportunidade de "${empresa}" registrada como Perdida e visão atualizada!`);
       }
     }
 
