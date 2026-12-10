@@ -711,3 +711,40 @@ def setup_database():
         return {"status": "ok", "message": "Tabelas e seed Quantum 3D criados com sucesso!"}
     finally:
         conn.close()
+
+
+class WhatsAppSendRequest(BaseModel):
+    account_id: str
+    conteudo: str
+    template_utilizado: Optional[str] = None
+
+@app.get("/api/whatsapp/{account_id}")
+def listar_mensagens_whatsapp(account_id: str, user: dict = Depends(get_current_user)):
+    conn = get_db()
+    try:
+        rows = conn.run("""
+            SELECT id::text, direcao, conteudo, template_utilizado,
+                   TO_CHAR(enviado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM HH24:MI') AS hora
+            FROM whatsapp_messages
+            WHERE tenant_id = :tid AND account_id = :aid
+            ORDER BY enviado_em ASC;
+        """, tid=user["tenant_id"], aid=account_id)
+        return rows_to_dicts(conn, rows)
+    finally:
+        conn.close()
+
+@app.post("/api/whatsapp/enviar")
+def enviar_mensagem_whatsapp(payload: WhatsAppSendRequest, user: dict = Depends(get_current_user)):
+    if not payload.conteudo.strip():
+        raise HTTPException(status_code=400, detail="Mensagem vazia.")
+    conn = get_db()
+    try:
+        rows = conn.run("""
+            INSERT INTO whatsapp_messages (tenant_id, account_id, direcao, conteudo, template_utilizado)
+            VALUES (:tid, :aid, 'OUTBOUND', :msg, :tpl)
+            RETURNING id::text, direcao, conteudo, template_utilizado,
+                      TO_CHAR(enviado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM HH24:MI') AS hora;
+        """, tid=user["tenant_id"], aid=payload.account_id, msg=payload.conteudo.strip(), tpl=payload.template_utilizado)
+        return rows_to_dicts(conn, rows)[0]
+    finally:
+        conn.close()

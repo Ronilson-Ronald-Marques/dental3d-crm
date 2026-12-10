@@ -53,6 +53,9 @@
       <button onclick="switchTab('dash-vendedor')" id="tab-dash-vendedor" data-roles="admin,gestor,vendedor" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
         <i class="fa-solid fa-bullseye mr-1"></i>Vendedor
       </button>
+      <button onclick="switchTab('whatsapp')" id="tab-whatsapp" data-roles="admin,gestor,vendedor,faturista" class="nav-btn px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-white transition">
+        <i class="fa-brands fa-whatsapp mr-1 text-emerald-400"></i>WhatsApp
+      </button>
     </nav>
 
     <div class="flex items-center gap-2 text-xs">
@@ -318,6 +321,63 @@
       </div>
     </section>
 
+
+    <!-- 7. CHAT WHATSAPP INTEGRADO (TABELA whatsapp_messages NO NEON) -->
+    <section id="view-whatsapp" class="hidden">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-3 min-h-[540px]">
+        <!-- Lista de Clientes / Contatos do Banco -->
+        <div class="border-r border-slate-800 p-4 space-y-2">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Contatos & Leads (Neon)</h3>
+            <button onclick="inicializarWhatsApp()" class="text-xs text-cyan-400 hover:text-cyan-300"><i class="fa-solid fa-rotate"></i></button>
+          </div>
+          <div id="wa-lista-contatos" class="space-y-2 max-h-[460px] overflow-y-auto">
+            <p class="text-xs text-slate-500">Carregando contatos...</p>
+          </div>
+        </div>
+
+        <!-- Janela de Atendimento -->
+        <div class="md:col-span-2 flex flex-col justify-between bg-slate-950/60">
+          <div class="p-4 border-b border-slate-800 bg-slate-900 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 id="wa-chat-nome" class="font-bold text-sm text-white">Selecione um contato à esquerda</h4>
+              <p id="wa-chat-meta" class="text-[11px] text-cyan-400">Histórico persistido em whatsapp_messages</p>
+            </div>
+            <a id="wa-link-externo" href="#" target="_blank" class="hidden px-3 py-1.5 bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 rounded-lg text-xs font-semibold">
+              <i class="fa-brands fa-whatsapp mr-1"></i> Abrir no WhatsApp Web
+            </a>
+          </div>
+
+          <div id="wa-mensagens-box" class="p-4 space-y-3 overflow-y-auto flex-1 max-h-80 text-xs">
+            <p class="text-slate-500 text-center mt-10">Selecione um cliente/lead para visualizar ou iniciar o atendimento.</p>
+          </div>
+
+          <!-- Playbooks Técnicos de 1 Clique + Envio -->
+          <div class="p-3 bg-slate-900 border-t border-slate-800 space-y-2">
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="usarPlaybookWA('Parâmetros de Cura', 'Olá! Segue a tabela de parâmetros calibrados Quantum 3D para sua impressora (tempo de cura ~2.1s e lavagem direto em água corrente, sem álcool isopropílico).')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-cyan-300">
+                + Parâmetros de Cura
+              </button>
+              <button onclick="usarPlaybookWA('Certificado ANVISA', 'Toda a nossa linha biocompatível (Guia Cirúrgico e Provisórios) possui registro ANVISA vigente. Posso te encaminhar o laudo técnico agora?')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-emerald-300">
+                + Registro ANVISA
+              </button>
+              <button onclick="usarPlaybookWA('Oferta Upsell 5kg', 'Consegui liberar condição especial na Bombona de 5kg com economia de até 14% por quilo e frete grátis. Atualizo seu Budget?')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-purple-300">
+                + Oferta Upsell 5kg
+              </button>
+              <button onclick="usarPlaybookWA('Aviso NF-e e Rastreio', 'Seu pedido Quantum 3D foi faturado! Segue a NF-e emitida e o código de rastreio para acompanhamento da entrega.')" class="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-[11px] text-amber-300">
+                + NF-e & Rastreio
+              </button>
+            </div>
+            <div class="flex gap-2">
+              <input id="wa-input-msg" type="text" onkeydown="if(event.key==='Enter') enviarMensagemWA()" placeholder="Digite a mensagem para registrar e enviar..." class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white" />
+              <button onclick="enviarMensagemWA()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold">
+                <i class="fa-solid fa-paper-plane mr-1"></i> Enviar
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <script>
