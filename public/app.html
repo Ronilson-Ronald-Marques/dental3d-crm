@@ -1023,9 +1023,11 @@
                     <i class="fa-brands fa-whatsapp mr-1"></i>WhatsApp
                   </button>
                   <div class="flex items-center gap-1.5">
-                    <button onclick="carregarClienteParaEdicao('${c.id}')" class="px-2.5 py-1 bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 font-bold rounded text-[11px] transition">
-                      <i class="fa-solid fa-user-pen mr-1"></i>Editar / Reatribuir
-                    </button>
+                    ${CURRENT_USER.perfil === 'admin' ? `
+                      <button onclick="carregarClienteParaEdicao('${c.id}')" class="px-2.5 py-1 bg-amber-600/20 hover:bg-amber-600 text-amber-300 hover:text-white border border-amber-500/40 font-bold rounded text-[11px] transition">
+                        <i class="fa-solid fa-user-pen mr-1"></i>Editar / Reatribuir
+                      </button>
+                    ` : ''}
                     ${c.estagio_relacionamento === 'CLIENTE_ATIVO' ? `
                       <button onclick="criarNovaOportunidadeBase('${c.id}', '${c.empresa_clinica}')" class="px-2.5 py-1 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded text-[11px]">
                         + Oportunidade
@@ -1051,6 +1053,10 @@
     function carregarClienteParaEdicao(accountId, rolarParaTopo = true) {
       const cli = clientesListaCache.find(c => c.id === accountId);
       if (!cli) return;
+      if (CURRENT_USER.perfil !== 'admin') {
+        showToast('Alteração cadastral permitida somente na visão do Administrador.');
+        return;
+      }
 
       document.getElementById('cli-edit-id').value = cli.id;
       document.getElementById('cli-empresa').value = cli.empresa_clinica;
@@ -1222,9 +1228,10 @@
                     <span class="font-bold text-emerald-400">${fmtBRL(c.valor_estimado)}</span>
                     <div class="flex items-center gap-1">
                       <button onclick="abrirChatDoDeal('${c.account_id}')" title="WhatsApp" class="px-1.5 py-1 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white rounded text-[10px]"><i class="fa-brands fa-whatsapp"></i></button>
+                      <button onclick="excluirDealKanban('${c.id}', '${c.empresa_clinica.replace(/'/g, "\\'")}')" title="Excluir Oportunidade de Negócio" class="px-1.5 py-1 bg-slate-800 hover:bg-red-700 text-slate-400 hover:text-white rounded text-[10px] transition"><i class="fa-solid fa-trash-can"></i></button>
                       ${!isFinal ? `
-                        <button onclick="abrirModalPerda('${c.id}', '${c.empresa_clinica}')" title="Oportunidade Perdida" class="px-1.5 py-1 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white rounded text-[10px]"><i class="fa-solid fa-xmark"></i></button>
-                        <button onclick="moverEtapaDeal('${c.id}', '${proxEtapa.id}', '${c.empresa_clinica}')" class="px-2 py-1 bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white rounded text-[10px] font-semibold transition">
+                        <button onclick="abrirModalPerda('${c.id}', '${c.empresa_clinica.replace(/'/g, "\\'")}')" title="Oportunidade Perdida" class="px-1.5 py-1 bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white rounded text-[10px]"><i class="fa-solid fa-xmark"></i></button>
+                        <button onclick="moverEtapaDeal('${c.id}', '${proxEtapa.id}', '${c.empresa_clinica.replace(/'/g, "\\'")}')" class="px-2 py-1 bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white rounded text-[10px] font-semibold transition">
                           ${proxEtapa.id === 'FECHADO_GANHO' ? 'Fechar Ganho ✓' : 'Avançar →'}
                         </button>
                       ` : ''}
@@ -1254,6 +1261,23 @@
       }
     }
 
+    
+    async function excluirDealKanban(dealId, empresa) {
+      if (!confirm(`Tem certeza que deseja excluir permanentemente a oportunidade de negócio de "${empresa}"?`)) {
+        return;
+      }
+      const res = await fetch(`/api/deals/${dealId}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      const data = await res.json();
+      if (res.ok) {
+        await carregarDealsKanban();
+        showToast(`Oportunidade de "${empresa}" excluída com sucesso!`);
+      } else {
+        showToast(`Não foi possível excluir: ${data.detail}`);
+      }
+    }
     function abrirModalPerda(dealId, empresa) {
       document.getElementById('perda-deal-id').value = dealId;
       document.getElementById('perda-empresa').value = empresa;

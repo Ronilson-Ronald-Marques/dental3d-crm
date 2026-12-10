@@ -625,7 +625,7 @@ def criar_cliente_com_fluxo(payload: AccountCreateRequest, user: dict = Depends(
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.patch("/api/accounts/{account_id}")
-def editar_cliente_e_reatribuir(account_id: str, payload: AccountUpdateRequest, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
+def editar_cliente_e_reatribuir(account_id: str, payload: AccountUpdateRequest, user: dict = Depends(require_roles(["admin"]))):
     conn = get_db()
     try:
         ant_rows = conn.run("""
@@ -808,6 +808,47 @@ def atualizar_etapa_deal(deal_id: str, payload: DealStageUpdateRequest, user: di
         "estagio_conta": novo_estagio_conta,
         "billing_order": billing_created
     }
+
+
+@app.delete("/api/deals/{deal_id}")
+def excluir_oportunidade_negocio(deal_id: str, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
+    conn = get_db()
+    try:
+        d_rows = conn.run("""
+            SELECT d.id::text, d.titulo, d.user_id::text, a.empresa_clinica
+            FROM deals d
+            JOIN accounts a ON a.id = d.account_id
+            WHERE d.id = :did AND d.tenant_id = :tid;
+        """, did=deal_id, tid=user["tenant_id"])
+        if not d_rows:
+            raise HTTPException(status_code=404, detail="Oportunidade não encontrada.")
+        deal = rows_to_dicts(conn, d_rows)[0]
+
+        if user["perfil"] == "vendedor" and deal["user_id"] != user["sub"]:
+            raise HTTPException(status_code=403, detail="Você só pode excluir oportunidades da sua própria carteira.")
+
+        # Impede exclusão se já houver ordem de faturamento vinculada
+        bo_rows = conn.run("SELECT COUNT(*)::int FROM billing_orders WHERE deal_id = :did;", did=deal_id)
+        if bo_rows and int(bo_rows[0][0]) > 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Esta oportunidade já possui ordem de faturamento gerada e não pode ser excluída."
+            )
+
+        conn.run("DELETE FROM automation_logs WHERE deal_id = :did AND tenant_id = :tid;", did=deal_id, tid=user["tenant_id"])
+        conn.run("DELETE FROM budgets WHERE deal_id = :did AND tenant_id = :tid;", did=deal_id, tid=user["tenant_id"])
+        conn.run("DELETE FROM deals WHERE id = :did AND tenant_id = :tid;", did=deal_id, tid=user["tenant_id"])
+
+        return {
+            "status": "deleted",
+            "deal_id": deal_id,
+            "empresa": deal["empresa_clinica"],
+            "titulo": deal["titulo"]
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/api/auditoria/logs")
 def listar_logs_auditoria(user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
