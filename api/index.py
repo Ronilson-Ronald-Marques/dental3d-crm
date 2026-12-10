@@ -1112,17 +1112,35 @@ def listar_budgets(user: dict = Depends(get_current_user)):
 def listar_fila_faturamento(user: dict = Depends(require_roles(["admin", "faturista", "gestor", "vendedor", "logistica"]))):
     conn = get_db()
     ensure_schema_evolutions(conn)
+
+    # Sincroniza automaticamente qualquer Deal 'FECHADO_GANHO' que ainda não tenha ordem na fila de Faturamento/Logística
+    conn.run("""
+        INSERT INTO billing_orders (tenant_id, deal_id, budget_id, account_id, vendedor_id, status_faturamento, valor_faturado, data_prevista_entrega)
+        SELECT d.tenant_id,
+               d.id,
+               (SELECT b.id FROM budgets b WHERE b.deal_id = d.id ORDER BY b.criado_em DESC LIMIT 1),
+               d.account_id,
+               d.user_id,
+               'AGUARDANDO_CONFERENCIA',
+               d.valor_estimado,
+               CURRENT_DATE + INTERVAL '3 days'
+        FROM deals d
+        WHERE d.tenant_id = :tid
+          AND d.etapa = 'FECHADO_GANHO'
+          AND NOT EXISTS (SELECT 1 FROM billing_orders bo WHERE bo.deal_id = d.id);
+    """, tid=user["tenant_id"])
+
     base_select = """
-        SELECT bo.id::text, bo.vendedor_id::text, bo.status_faturamento, bo.numero_nfe, bo.codigo_rastreio,
+        SELECT bo.id::text, bo.account_id::text, bo.vendedor_id::text, bo.status_faturamento, bo.numero_nfe, bo.codigo_rastreio,
                bo.valor_faturado::float, bo.transportadora, bo.recebedor_nome, bo.observacao_logistica,
                COALESCE(bo.entregue_no_prazo, TRUE) AS entregue_no_prazo,
                TO_CHAR(bo.data_prevista_entrega, 'YYYY-MM-DD') AS data_prevista_iso,
                TO_CHAR(bo.data_prevista_entrega, 'DD/MM/YYYY') AS data_prevista_fmt,
                TO_CHAR(bo.data_entrega_cliente AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS data_entrega_fmt,
                TO_CHAR(bo.criado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') AS pedido_criado_fmt,
-               a.empresa_clinica AS empresa, a.documento_cro_cnpj AS documento,
+               a.empresa_clinica AS empresa, a.nome_contato AS contato, a.documento_cro_cnpj AS documento,
                a.tipo_cliente AS tipo, a.cidade, a.uf, a.whatsapp,
-               u.nome AS vendedor, b.codigo_budget,
+               u.nome AS vendedor, b.codigo_budget, b.itens AS itens_pedido,
                ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade
         FROM billing_orders bo
         JOIN accounts a ON a.id = bo.account_id

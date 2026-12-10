@@ -875,102 +875,161 @@
     }
 
     // =========================================================================
-    // LOGÍSTICA: SEPARAÇÃO -> EMBALAGEM -> TRANSPORTADORA -> ENTREGA AO CLIENTE
+    // LOGÍSTICA: ESTEIRA DE 4 ETAPAS + PICKING LIST + ENTREGA AO CLIENTE
     // =========================================================================
+    let filtroStatusLogistica = 'TODOS';
+
+    function setFiltroLogistica(status) {
+      filtroStatusLogistica = status;
+      carregarFilaLogistica();
+    }
+
     async function carregarFilaLogistica() {
       const res = await fetch('/api/faturamento/fila', { headers: { 'Authorization': `Bearer ${token}` } });
       if (!res.ok) return;
       const ordens = await res.json();
 
-      const aguardando = ordens.filter(o => o.status_faturamento === 'AGUARDANDO_CONFERENCIA').length;
-      const emSeparacao = ordens.filter(o => o.status_faturamento === 'EM_SEPARACAO_EMBALAGEM').length;
-      const despachado = ordens.filter(o => ['DESPACHADO_TRANSPORTADORA', 'DESPACHADO_LOGISTICA'].includes(o.status_faturamento)).length;
-      const entregue = ordens.filter(o => o.status_faturamento === 'ENTREGUE_CLIENTE').length;
+      const aguardando = ordens.filter(o => o.status_faturamento === 'AGUARDANDO_CONFERENCIA');
+      const emSeparacao = ordens.filter(o => o.status_faturamento === 'EM_SEPARACAO_EMBALAGEM');
+      const despachado = ordens.filter(o => ['DESPACHADO_TRANSPORTADORA', 'DESPACHADO_LOGISTICA'].includes(o.status_faturamento));
+      const entregue = ordens.filter(o => o.status_faturamento === 'ENTREGUE_CLIENTE');
 
-      document.getElementById('kpi-log-aguardando').innerText = aguardando;
-      document.getElementById('kpi-log-separacao').innerText = emSeparacao;
-      document.getElementById('kpi-log-despachado').innerText = despachado;
-      document.getElementById('kpi-log-entregue').innerText = entregue;
+      document.getElementById('kpi-log-aguardando').innerText = aguardando.length;
+      document.getElementById('kpi-log-separacao').innerText = emSeparacao.length;
+      document.getElementById('kpi-log-despachado').innerText = despachado.length;
+      document.getElementById('kpi-log-entregue').innerText = entregue.length;
+
+      let listaExibida = ordens;
+      if (filtroStatusLogistica === 'PENDENTES') {
+        listaExibida = ordens.filter(o => o.status_faturamento !== 'ENTREGUE_CLIENTE');
+      } else if (filtroStatusLogistica === 'ENTREGUES') {
+        listaExibida = entregue;
+      }
 
       const container = document.getElementById('lista-logistica-pedidos');
-      container.innerHTML = ordens.length ? ordens.map(item => {
-        const st = item.status_faturamento;
-        const badgeCor = st === 'ENTREGUE_CLIENTE'
-          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-          : (['DESPACHADO_TRANSPORTADORA', 'DESPACHADO_LOGISTICA'].includes(st)
-            ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40'
-            : (st === 'EM_SEPARACAO_EMBALAGEM'
-              ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-              : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'));
+      if (!listaExibida.length) {
+        container.innerHTML = `
+          <div class="col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-8 text-center space-y-2">
+            <i class="fa-solid fa-box-open text-3xl text-indigo-400"></i>
+            <p class="text-sm font-bold text-white">Nenhum pedido nesta fila logística no momento.</p>
+            <p class="text-xs text-slate-400">Assim que um vendedor mover uma oportunidade para <strong>Venda Fechada (Fechado Ganho)</strong> no Funil Kanban, o pedido aparecerá automaticamente aqui para separação.</p>
+          </div>
+        `;
+        return;
+      }
 
-        const hojeIso = new Date().toISOString().split('T')[0];
+      const hojeIso = new Date().toISOString().split('T')[0];
+
+      container.innerHTML = listaExibida.map(item => {
+        const st = item.status_faturamento;
+        const stepNum = st === 'AGUARDANDO_CONFERENCIA' ? 1
+          : (st === 'EM_SEPARACAO_EMBALAGEM' ? 2
+          : (['DESPACHADO_TRANSPORTADORA', 'DESPACHADO_LOGISTICA'].includes(st) ? 3 : 4));
+
+        // Monta lista de itens para picking (separação física)
+        let itensArr = [];
+        try {
+          itensArr = Array.isArray(item.itens_pedido) ? item.itens_pedido : JSON.parse(item.itens_pedido || '[]');
+        } catch (e) { itensArr = []; }
+
+        const pickingHtml = itensArr.length
+          ? `<div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+               <p class="text-[10px] font-bold uppercase text-cyan-400"><i class="fa-solid fa-clipboard-list mr-1"></i>Itens para Separação (Picking):</p>
+               ${itensArr.map(it => `<p class="text-[11px] text-slate-200 flex justify-between"><span>• ${it.nome} (${it.sku})</span><strong class="text-amber-300">${it.quantidade} un.</strong></p>`).join('')}
+             </div>`
+          : `<div class="p-2 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-400">
+               <i class="fa-solid fa-box mr-1 text-cyan-400"></i>Pedido padrão vinculado à oportunidade <strong>${item.codigo_oportunidade || '#OP'}</strong> (${fmtBRL(item.valor_faturado)})
+             </div>`;
 
         return `
-          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3 text-xs">
+          <div class="bg-slate-900 border ${stepNum === 4 ? 'border-emerald-500/40' : 'border-slate-800'} rounded-2xl p-5 space-y-3 text-xs">
+            <!-- Cabeçalho -->
             <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="font-bold text-cyan-400"><span class="font-mono text-amber-300">${item.codigo_oportunidade || '#OP'}</span> • ${item.tipo} • Vendedor: ${item.vendedor.split(' ')[0]}</span>
-              <span class="px-2.5 py-0.5 rounded font-bold text-[10px] ${badgeCor}">${st}</span>
+              <div class="flex items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-mono font-bold text-[10px]">${item.codigo_oportunidade || '#OP'}</span>
+                <span class="text-slate-300 font-semibold">${item.tipo}</span>
+                <span class="text-slate-500">• Vend: ${item.vendedor.split(' ')[0]}</span>
+              </div>
+              <span class="px-2.5 py-0.5 rounded font-bold text-[10px] ${stepNum === 4 ? 'bg-emerald-500/20 text-emerald-300' : 'bg-indigo-500/20 text-indigo-300'}">${st}</span>
             </div>
 
+            <!-- Barra de Progresso Visual das 4 Etapas Logísticas -->
+            <div class="grid grid-cols-4 gap-1 text-center text-[10px] font-bold">
+              <div class="py-1 rounded ${stepNum >= 1 ? 'bg-amber-500/25 text-amber-300 border border-amber-500/40' : 'bg-slate-950 text-slate-500'}">1. Pedido</div>
+              <div class="py-1 rounded ${stepNum >= 2 ? 'bg-cyan-500/25 text-cyan-300 border border-cyan-500/40' : 'bg-slate-950 text-slate-500'}">2. Separação</div>
+              <div class="py-1 rounded ${stepNum >= 3 ? 'bg-indigo-500/25 text-indigo-300 border border-indigo-500/40' : 'bg-slate-950 text-slate-500'}">3. Despacho</div>
+              <div class="py-1 rounded ${stepNum >= 4 ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40' : 'bg-slate-950 text-slate-500'}">4. Entregue</div>
+            </div>
+
+            <!-- Dados do Cliente & Destino -->
             <div>
               <p class="font-bold text-sm text-white">${item.empresa}</p>
-              <p class="text-slate-400">Doc: ${item.documento} • NF-e: <strong class="text-white">${item.numero_nfe || 'Pendente'}</strong> • Valor: <strong class="text-emerald-400">${fmtBRL(item.valor_faturado)}</strong></p>
-              <p class="text-slate-400 mt-0.5">Previsão Desejada: <strong class="text-cyan-300">${item.data_prevista_fmt || 'A definir'}</strong> | Transportadora: <strong class="text-white">${item.transportadora || '-'}</strong> | Rastreio: <strong class="text-indigo-300">${item.codigo_rastreio || '-'}</strong></p>
+              <p class="text-slate-400">Contato: <strong class="text-slate-200">${item.contato || 'N/I'}</strong> • WhatsApp: <strong class="text-emerald-400">${item.whatsapp || 'N/I'}</strong></p>
+              <p class="text-slate-400">Doc: ${item.documento} • NF-e: <strong class="text-white">${item.numero_nfe || 'Aguardando'}</strong> • Prazo Desejado: <strong class="text-cyan-300">${item.data_prevista_fmt || 'A definir'}</strong></p>
             </div>
 
-            ${st === 'ENTREGUE_CLIENTE' ? `
+            ${pickingHtml}
+
+            ${stepNum === 4 ? `
               <div class="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/40 text-emerald-200 space-y-1">
-                <p class="font-bold"><i class="fa-solid fa-circle-check text-emerald-400 mr-1"></i>Ciclo Logístico Concluído — Entregue em ${item.data_entrega_fmt}</p>
-                <p class="text-[11px]">Recebedor: <strong>${item.recebedor_nome || 'Cliente'}</strong> • SLA: <strong>${item.entregue_no_prazo ? 'No Prazo Desejado' : 'Fora do Prazo'}</strong></p>
+                <p class="font-bold"><i class="fa-solid fa-circle-check text-emerald-400 mr-1"></i>Entregue ao Cliente em ${item.data_entrega_fmt}</p>
+                <p class="text-[11px]">Recebedor: <strong>${item.recebedor_nome || 'Cliente'}</strong> • Transportadora: <strong>${item.transportadora || 'N/I'}</strong> • SLA: <strong>${item.entregue_no_prazo ? 'No Prazo Desejado' : 'Com Atraso'}</strong></p>
               </div>
             ` : `
               <div class="pt-3 border-t border-slate-800 space-y-2.5">
-                <!-- Etapa 1: Separação e Embalagem -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <!-- Passo 1: Separação e Embalagem -->
+                <div class="p-2.5 rounded-xl bg-slate-950 border ${stepNum === 1 ? 'border-cyan-500/50' : 'border-slate-800'} flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <label class="block text-[10px] text-slate-400 mb-0.5">Data Prevista Desejada</label>
-                    <input id="log-prev-${item.id}" type="date" value="${item.data_prevista_iso || hojeIso}" class="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
+                    <p class="font-bold text-cyan-300">Etapa 1: Separação & Embalagem</p>
+                    <div class="flex items-center gap-1.5 mt-1">
+                      <span class="text-[10px] text-slate-400">Prazo Desejado:</span>
+                      <input id="log-prev-${item.id}" type="date" value="${item.data_prevista_iso || hojeIso}" class="bg-slate-900 border border-slate-700 rounded px-2 py-0.5 text-white text-[11px]" />
+                    </div>
                   </div>
-                  <div class="flex items-end">
-                    <button onclick="executarAcaoLogistica('${item.id}', 'SEPARAR_EMBALAR', '${item.empresa.replace(/'/g, "\\'")}')" class="w-full py-1.5 px-3 bg-cyan-600/25 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 font-bold rounded-lg transition">
-                      <i class="fa-solid fa-box-open mr-1"></i> 1. Separar & Embalar
-                    </button>
-                  </div>
-                </div>
-
-                <!-- Etapa 2: Despacho para Transportadora -->
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input id="log-transp-${item.id}" type="text" placeholder="Transportadora (Ex: Jadlog)" value="${item.transportadora || ''}" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
-                  <input id="log-rast-${item.id}" type="text" placeholder="Cód. Rastreio" value="${item.codigo_rastreio || ''}" class="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white" />
-                  <button onclick="executarAcaoLogistica('${item.id}', 'DESPACHAR_TRANSPORTADORA', '${item.empresa.replace(/'/g, "\\'")}')" class="py-1.5 px-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-lg transition">
-                    <i class="fa-solid fa-truck-fast mr-1"></i> 2. Despachar
+                  <button onclick="executarAcaoLogistica('${item.id}', 'SEPARAR_EMBALAR', '${item.empresa.replace(/'/g, "\\'")}')" class="px-3 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-lg transition">
+                    <i class="fa-solid fa-box-open mr-1"></i> Concluir Separação
                   </button>
                 </div>
 
-                <!-- Etapa 3: Confirmar Recebimento pelo Cliente -->
-                <div class="p-2.5 rounded-xl bg-slate-950 border border-emerald-500/30 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div>
-                    <label class="block text-[10px] text-emerald-300 mb-0.5">Data Entrega Cliente *</label>
-                    <input id="log-dt-ent-${item.id}" type="date" value="${hojeIso}" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-white" />
-                  </div>
-                  <div>
-                    <label class="block text-[10px] text-slate-400 mb-0.5">Quem Recebeu & SLA</label>
-                    <input id="log-rec-${item.id}" type="text" placeholder="Nome recebedor" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-white" />
-                  </div>
-                  <div class="flex flex-col justify-between gap-1">
-                    <label class="inline-flex items-center gap-1 text-[10px] text-emerald-300 cursor-pointer">
-                      <input id="log-sla-${item.id}" type="checkbox" checked class="rounded" /> No prazo desejado
-                    </label>
-                    <button onclick="executarAcaoLogistica('${item.id}', 'CONFIRMAR_ENTREGA', '${item.empresa.replace(/'/g, "\\'")}')" class="w-full py-1.5 px-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg transition">
-                      <i class="fa-solid fa-check-double mr-1"></i> 3. Confirmar Entrega
+                <!-- Passo 2: Despacho Transportadora -->
+                <div class="p-2.5 rounded-xl bg-slate-950 border ${stepNum === 2 ? 'border-indigo-500/50' : 'border-slate-800'} space-y-2">
+                  <p class="font-bold text-indigo-300">Etapa 2: Despachar para Transportadora</p>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input id="log-transp-${item.id}" type="text" placeholder="Transportadora (Jadlog)" value="${item.transportadora || ''}" class="bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-white" />
+                    <input id="log-rast-${item.id}" type="text" placeholder="Cód. Rastreio" value="${item.codigo_rastreio || ''}" class="bg-slate-900 border border-slate-700 rounded px-2.5 py-1.5 text-white" />
+                    <button onclick="executarAcaoLogistica('${item.id}', 'DESPACHAR_TRANSPORTADORA', '${item.empresa.replace(/'/g, "\\'")}')" class="py-1.5 px-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-lg transition">
+                      <i class="fa-solid fa-truck-fast mr-1"></i> Despachar
                     </button>
+                  </div>
+                </div>
+
+                <!-- Passo 3: Confirmar Entrega ao Cliente -->
+                <div class="p-2.5 rounded-xl bg-slate-950 border ${stepNum === 3 ? 'border-emerald-500/60' : 'border-slate-800'} space-y-2">
+                  <p class="font-bold text-emerald-300">Etapa 3: Registrar Recebimento pelo Cliente (Alimenta Carteira do Vendedor)</p>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label class="block text-[10px] text-slate-400 mb-0.5">Data da Entrega *</label>
+                      <input id="log-dt-ent-${item.id}" type="date" value="${hojeIso}" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white" />
+                    </div>
+                    <div>
+                      <label class="block text-[10px] text-slate-400 mb-0.5">Nome de Quem Recebeu</label>
+                      <input id="log-rec-${item.id}" type="text" placeholder="Ex.: Dra. Ana / Recepção" class="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-white" />
+                    </div>
+                    <div class="flex flex-col justify-between gap-1">
+                      <label class="inline-flex items-center gap-1 text-[10px] text-emerald-300 cursor-pointer">
+                        <input id="log-sla-${item.id}" type="checkbox" checked class="rounded" /> Entregue no prazo
+                      </label>
+                      <button onclick="executarAcaoLogistica('${item.id}', 'CONFIRMAR_ENTREGA', '${item.empresa.replace(/'/g, "\\'")}')" class="w-full py-1.5 px-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg transition">
+                        <i class="fa-solid fa-check-double mr-1"></i> Confirmar Entrega
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
             `}
           </div>
         `;
-      }).join('') : '<p class="text-slate-400 text-xs">Nenhum pedido fechado aguardando logística.</p>';
+      }).join('');
     }
 
     async function executarAcaoLogistica(orderId, acao, empresa) {
@@ -993,11 +1052,11 @@
       if (res.ok) {
         await sincronizarVisaoGlobal();
         if (acao === 'SEPARAR_EMBALAR') {
-          showToast(`Separação e embalagem concluídas para "${empresa}"!`);
+          showToast(`Etapa 1 concluída: Pedido de "${empresa}" separado e embalado!`);
         } else if (acao === 'DESPACHAR_TRANSPORTADORA') {
-          showToast(`Pedido de "${empresa}" despachado para a transportadora!`);
+          showToast(`Etapa 2 concluída: Pedido de "${empresa}" despachado para a transportadora!`);
         } else if (acao === 'CONFIRMAR_ENTREGA') {
-          showToast(`Entrega de "${empresa}" confirmada! Carteira do vendedor atualizada para impulsionar recorrência.`);
+          showToast(`Etapa 3 concluída: Entrega de "${empresa}" registrada! Carteira do vendedor atualizada.`);
         }
       } else {
         showToast(`Erro Logística: ${data.detail}`);
