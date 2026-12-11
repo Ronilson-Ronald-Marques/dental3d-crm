@@ -1,15 +1,16 @@
-import os, json, uuid, ssl, time, re, urllib.request, urllib.error
-from urllib.parse import urlparse, unquote
+import os, io, json, uuid, time, re, urllib.request, urllib.error
+from urllib.parse import urlparse
 from datetime import datetime, timedelta, timezone, date
 from typing import List, Optional, Dict, Any
-from fastapi import FastAPI, HTTPException, Depends, Request
+from fastapi import FastAPI, HTTPException, Depends, Request, UploadFile, File, Form
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import jwt, JWTError
 from pydantic import BaseModel
+import openpyxl
 
-app = FastAPI(title="Dental3D CRM API - Ciclo Completo & Logistica", version="5.0.0")
+app = FastAPI(title="Dental3D CRM API - v6.0 Full Suite", version="6.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -136,7 +137,50 @@ def rows_to_dicts(conn, rows):
 
 _schema_evolutions_checked = False
 
-def ensure_billing_status_constraint(conn):
+def ensure_schema_evolutions(conn):
+    global _schema_evolutions_checked
+    if _schema_evolutions_checked:
+        return
+
+    comandos = [
+        "CREATE SEQUENCE IF NOT EXISTS seq_oportunidade_numero START WITH 1001 INCREMENT BY 1;",
+        "ALTER TABLE deals ADD COLUMN IF NOT EXISTS numero_oportunidade BIGINT;",
+        "ALTER TABLE deals ALTER COLUMN numero_oportunidade SET DEFAULT nextval('seq_oportunidade_numero');",
+        "UPDATE deals SET numero_oportunidade = nextval('seq_oportunidade_numero') WHERE numero_oportunidade IS NULL;",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_deals_numero_oportunidade ON deals(numero_oportunidade);",
+        "ALTER TABLE deals ADD COLUMN IF NOT EXISTS observacao_perda TEXT;",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS gestor_id UUID REFERENCES users(id) ON DELETE SET NULL;",
+        "ALTER TABLE automation_logs ALTER COLUMN evento_gatilho TYPE TEXT;",
+        "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS cep VARCHAR(15);",
+        "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS logradouro VARCHAR(200);",
+        "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS numero VARCHAR(30);",
+        "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS complemento VARCHAR(120);",
+        "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS bairro VARCHAR(120);",
+        "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS especialidade VARCHAR(160);",
+        "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS transportadora VARCHAR(120);",
+        "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_prevista_entrega DATE;",
+        "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_separacao_em TIMESTAMPTZ;",
+        "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_despacho_em TIMESTAMPTZ;",
+        "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_entrega_cliente TIMESTAMPTZ;",
+        "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS recebedor_nome VARCHAR(120);",
+        "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS entregue_no_prazo BOOLEAN DEFAULT TRUE;",
+        "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS observacao_logistica TEXT;",
+        """
+        CREATE TABLE IF NOT EXISTS whatsapp_templates (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            tenant_id UUID NOT NULL,
+            titulo VARCHAR(100) NOT NULL,
+            conteudo TEXT NOT NULL,
+            criado_em TIMESTAMPTZ DEFAULT NOW()
+        );
+        """
+    ]
+    for sql_cmd in comandos:
+        try:
+            conn.run(sql_cmd)
+        except Exception:
+            pass
+
     try:
         conn.run("ALTER TABLE billing_orders DROP CONSTRAINT IF EXISTS billing_orders_status_faturamento_check;")
         conn.run("""
@@ -154,58 +198,6 @@ def ensure_billing_status_constraint(conn):
     except Exception:
         pass
 
-def ensure_schema_evolutions(conn):
-    global _schema_evolutions_checked
-    if _schema_evolutions_checked:
-        return
-    try:
-        # 1. Número único sequencial por oportunidade
-        conn.run("CREATE SEQUENCE IF NOT EXISTS seq_oportunidade_numero START WITH 1001 INCREMENT BY 1;")
-        conn.run("ALTER TABLE deals ADD COLUMN IF NOT EXISTS numero_oportunidade BIGINT;")
-        conn.run("ALTER TABLE deals ALTER COLUMN numero_oportunidade SET DEFAULT nextval('seq_oportunidade_numero');")
-        conn.run("UPDATE deals SET numero_oportunidade = nextval('seq_oportunidade_numero') WHERE numero_oportunidade IS NULL;")
-        conn.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_deals_numero_oportunidade ON deals(numero_oportunidade);")
-        # 2. Subordinação Vendedor -> Gestor Comercial
-        conn.run("ALTER TABLE users ADD COLUMN IF NOT EXISTS gestor_id UUID REFERENCES users(id) ON DELETE SET NULL;")
-        # 3. Ampliação da coluna de auditoria
-        conn.run("ALTER TABLE automation_logs ALTER COLUMN evento_gatilho TYPE TEXT;")
-        # 4. Campos de Logística & Entrega na tabela billing_orders
-        ensure_billing_status_constraint(conn)
-        conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS transportadora VARCHAR(120);")
-        conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_prevista_entrega DATE;")
-        conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_separacao_em TIMESTAMPTZ;")
-        conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_despacho_em TIMESTAMPTZ;")
-        conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_entrega_cliente TIMESTAMPTZ;")
-        conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS recebedor_nome VARCHAR(120);")
-        conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS entregue_no_prazo BOOLEAN DEFAULT TRUE;")
-        conn.run("ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS observacao_logistica TEXT;")
-        # Remove constraint CHECK antiga de users.perfil (se existir) para liberar o perfil 'logistica'
-        conn.run("""
-            DO $$
-            DECLARE r RECORD;
-            BEGIN
-                FOR r IN (
-                    SELECT conname
-                    FROM pg_constraint
-                    WHERE conrelid = 'users'::regclass AND contype = 'c'
-                ) LOOP
-                    EXECUTE 'ALTER TABLE users DROP CONSTRAINT IF EXISTS ' || quote_ident(r.conname);
-                END LOOP;
-            END $$;
-        """)
-        conn.run("ALTER TABLE users ADD CONSTRAINT users_perfil_check CHECK (perfil IN ('admin', 'gestor', 'vendedor', 'faturista', 'logistica'));")
-
-        # Garante usuário padrão de Logística em todos os tenants ativos
-        t_rows = conn.run("SELECT id::text FROM tenants;")
-        for trow in t_rows:
-            tid = trow[0]
-            conn.run("""
-                INSERT INTO users (tenant_id, nome, email, senha_hash, perfil, meta_mensal, comissao_percent, ativo)
-                SELECT :tid, 'Lucas Mendes (Logística)', 'logistica@quantum3d.com.br', '123', 'logistica', 0, 0, TRUE
-                WHERE NOT EXISTS (SELECT 1 FROM users WHERE LOWER(email) = 'logistica@quantum3d.com.br');
-            """, tid=tid)
-    except Exception:
-        pass
     _schema_evolutions_checked = True
 
 def resolve_valid_user_id(conn, tenant_id: str, candidate_id: Optional[str]) -> str:
@@ -286,8 +278,14 @@ class AccountCreateRequest(BaseModel):
     documento_cro_cnpj: str
     whatsapp: str
     email: Optional[str] = None
+    cep: Optional[str] = None
+    logradouro: Optional[str] = None
+    numero: Optional[str] = None
+    complemento: Optional[str] = None
+    bairro: Optional[str] = None
     cidade: Optional[str] = None
     uf: Optional[str] = None
+    especialidade: Optional[str] = None
     impressora_3d: str = "Phrozen Sonic Mighty 8K"
     aplicacao_principal: str = "Modelos Ortodônticos"
     consumo_estimado_kg_mes: float = 2.0
@@ -301,6 +299,13 @@ class AccountUpdateRequest(BaseModel):
     empresa_clinica: str
     documento_cro_cnpj: str
     whatsapp: str
+    cep: Optional[str] = None
+    logradouro: Optional[str] = None
+    numero: Optional[str] = None
+    complemento: Optional[str] = None
+    bairro: Optional[str] = None
+    cidade: Optional[str] = None
+    uf: Optional[str] = None
     consumo_estimado_kg_mes: float
 
 class NovaOportunidadeBaseRequest(BaseModel):
@@ -312,6 +317,7 @@ class DealStageUpdateRequest(BaseModel):
     etapa: str
     evento_gatilho: Optional[str] = None
     motivo_perda: Optional[str] = None
+    observacao_perda: Optional[str] = None
     concorrente_citado: Optional[str] = None
     preco_concorrente_kg: Optional[float] = None
 
@@ -331,7 +337,7 @@ class FaturamentoUpdateRequest(BaseModel):
     codigo_rastreio: Optional[str] = None
 
 class LogisticaUpdateRequest(BaseModel):
-    acao: str  # 'SEPARAR_EMBALAR' | 'DESPACHAR_TRANSPORTADORA' | 'CONFIRMAR_ENTREGA'
+    acao: str
     transportadora: Optional[str] = None
     codigo_rastreio: Optional[str] = None
     data_prevista_entrega: Optional[str] = None
@@ -344,6 +350,10 @@ class WhatsAppSendRequest(BaseModel):
     account_id: str
     conteudo: str
     template_utilizado: Optional[str] = None
+
+class WhatsAppTemplateCreateRequest(BaseModel):
+    titulo: str
+    conteudo: str
 
 def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
     try:
@@ -359,57 +369,73 @@ def require_roles(allowed_roles: List[str]):
     return role_checker
 
 # ==============================================================================
-# HEALTH & AUTH
+# HEALTH, AUTH & CONSULTA OFICIAL CNPJ (RECEITA FEDERAL / BRASILAPI)
 # ==============================================================================
 @app.get("/api/health")
 def health_check():
     conn = get_db()
-    erros_schema = []
-    comandos = [
-        ("seq_deals", "CREATE SEQUENCE IF NOT EXISTS seq_oportunidade_numero START WITH 1001 INCREMENT BY 1;"),
-        ("col_num_op", "ALTER TABLE deals ADD COLUMN IF NOT EXISTS numero_oportunidade BIGINT;"),
-        ("def_num_op", "ALTER TABLE deals ALTER COLUMN numero_oportunidade SET DEFAULT nextval('seq_oportunidade_numero');"),
-        ("upd_num_op", "UPDATE deals SET numero_oportunidade = nextval('seq_oportunidade_numero') WHERE numero_oportunidade IS NULL;"),
-        ("col_gestor_id", "ALTER TABLE users ADD COLUMN IF NOT EXISTS gestor_id UUID REFERENCES users(id) ON DELETE SET NULL;"),
-        ("col_logs_text", "ALTER TABLE automation_logs ALTER COLUMN evento_gatilho TYPE TEXT;"),
-        ("col_log_transp", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS transportadora VARCHAR(120);"),
-        ("col_log_prev", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_prevista_entrega DATE;"),
-        ("col_log_sep", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_separacao_em TIMESTAMPTZ;"),
-        ("col_log_desp", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_despacho_em TIMESTAMPTZ;"),
-        ("col_log_ent", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS data_entrega_cliente TIMESTAMPTZ;"),
-        ("col_log_rec", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS recebedor_nome VARCHAR(120);"),
-        ("col_log_sla", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS entregue_no_prazo BOOLEAN DEFAULT TRUE;"),
-        ("col_log_obs", "ALTER TABLE billing_orders ADD COLUMN IF NOT EXISTS observacao_logistica TEXT;"),
-        ("drop_bo_status_chk", "ALTER TABLE billing_orders DROP CONSTRAINT IF EXISTS billing_orders_status_faturamento_check;"),
-        ("add_bo_status_chk", "ALTER TABLE billing_orders ADD CONSTRAINT billing_orders_status_faturamento_check CHECK (status_faturamento IN ('AGUARDANDO_CONFERENCIA', 'NFE_EMITIDA', 'EM_SEPARACAO_EMBALAGEM', 'DESPACHADO_LOGISTICA', 'DESPACHADO_TRANSPORTADORA', 'ENTREGUE_CLIENTE', 'CANCELADO'));")
-    ]
-    for nome_cmd, sql_cmd in comandos:
-        try:
-            conn.run(sql_cmd)
-        except Exception as e:
-            erros_schema.append({nome_cmd: str(e)})
-
+    ensure_schema_evolutions(conn)
     parsed_db = urlparse(conn.conn_str)
     u_rows = conn.run("SELECT nome, email, perfil, ativo FROM users ORDER BY perfil, nome;")
     users_list = rows_to_dicts(conn, u_rows)
     acc_cnt = conn.run("SELECT COUNT(*) FROM accounts;")[0][0]
     d_cnt = conn.run("SELECT COUNT(*) FROM deals;")[0][0]
     bo_cnt = conn.run("SELECT COUNT(*) FROM billing_orders;")[0][0]
-
     return {
         "status": "online",
-        "build_version": "v5.1-sync-verified",
+        "build_version": "v6.0-full-suite",
         "neon_host": parsed_db.hostname,
-        "neon_database": (parsed_db.path or "").lstrip("/"),
-        "schema_errors": erros_schema,
-        "counts": {
-            "users": len(users_list),
-            "accounts": acc_cnt,
-            "deals": d_cnt,
-            "billing_orders": bo_cnt
-        },
+        "counts": {"users": len(users_list), "accounts": acc_cnt, "deals": d_cnt, "billing_orders": bo_cnt},
         "users_in_db": users_list
     }
+
+@app.get("/api/consulta-cnpj/{cnpj}")
+def consultar_cnpj_receita(cnpj: str, user: dict = Depends(get_current_user)):
+    digits = re.sub(r"\D", "", cnpj or "")
+    if len(digits) != 14:
+        raise HTTPException(status_code=400, detail="Informe um CNPJ válido com 14 dígitos para consultar na Receita Federal.")
+
+    url = f"https://brasilapi.com.br/api/cnpj/v1/{digits}"
+    req = urllib.request.Request(url, headers={"User-Agent": "Dental3D-CRM/6.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            nome_fantasia = (data.get("nome_fantasia") or "").strip()
+            razao_social = (data.get("razao_social") or "").strip()
+            empresa = nome_fantasia if nome_fantasia else razao_social
+            tel_raw = re.sub(r"\D", "", str(data.get("ddd_telefone_1") or ""))
+            if len(tel_raw) >= 10:
+                tel_fmt = f"({tel_raw[:2]}) {tel_raw[2:7]}-{tel_raw[7:11]}" if len(tel_raw) == 11 else f"({tel_raw[:2]}) {tel_raw[2:6]}-{tel_raw[6:10]}"
+            else:
+                tel_fmt = ""
+            cep_raw = re.sub(r"\D", "", str(data.get("cep") or ""))
+            cep_fmt = f"{cep_raw[:5]}-{cep_raw[5:8]}" if len(cep_raw) == 8 else cep_raw
+            tipo_log = (data.get("descricao_tipo_de_logradouro") or "").strip()
+            logr = (data.get("logradouro") or "").strip()
+            logradouro_completo = f"{tipo_log} {logr}".strip()
+
+            return {
+                "cnpj": digits,
+                "razao_social": razao_social,
+                "nome_fantasia": nome_fantasia,
+                "empresa_sugerida": empresa,
+                "situacao_cadastral": data.get("descricao_situacao_cadastral"),
+                "cnae_fiscal_descricao": data.get("cnae_fiscal_descricao"),
+                "cep": cep_fmt,
+                "logradouro": logradouro_completo,
+                "numero": str(data.get("numero") or "").strip(),
+                "complemento": str(data.get("complemento") or "").strip(),
+                "bairro": str(data.get("bairro") or "").strip(),
+                "cidade": str(data.get("municipio") or "").strip(),
+                "uf": str(data.get("uf") or "").strip(),
+                "telefone": tel_fmt
+            }
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            raise HTTPException(status_code=404, detail="CNPJ não encontrado na base da Receita Federal.")
+        raise HTTPException(status_code=502, detail=f"Serviço Receita Federal/BrasilAPI indisponível ({e.code}).")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Falha ao consultar CNPJ: {str(e)}")
 
 @app.post("/api/auth/login")
 def login(payload: LoginRequest):
@@ -446,47 +472,60 @@ def login(payload: LoginRequest):
     }
 
 # ==============================================================================
-# DASHBOARD KPIS REAIS + CARTEIRA PRIORITÁRIA ALIMENTADA PELA LOGÍSTICA
+# DASHBOARD KPIS REAIS (COM FILTRO INDIVIDUAL POR VENDEDOR PARA O GESTOR)
 # ==============================================================================
 @app.get("/api/dashboards/resumo")
-def obter_resumo_dashboards(user: dict = Depends(get_current_user)):
+def obter_resumo_dashboards(vendedor_id: Optional[str] = None, user: dict = Depends(get_current_user)):
     conn = get_db()
     ensure_schema_evolutions(conn)
     tid = user["tenant_id"]
 
-    r_fat = conn.run("""
-        SELECT COALESCE(SUM(valor_estimado), 0)::float AS total_fechado,
+    filtro_vendedor_sql = ""
+    filtro_params: Dict[str, Any] = {"tid": tid}
+    if vendedor_id and vendedor_id.strip() and vendedor_id != "TODOS":
+        try:
+            uuid.UUID(vendedor_id.strip())
+            filtro_vendedor_sql = " AND d.user_id = :vid_filtro "
+            filtro_params["vid_filtro"] = vendedor_id.strip()
+        except Exception:
+            pass
+
+    r_fat = conn.run(f"""
+        SELECT COALESCE(SUM(d.valor_estimado), 0)::float AS total_fechado,
                COUNT(*)::int AS qtd_vendas
-        FROM deals WHERE tenant_id = :tid AND etapa = 'FECHADO_GANHO';
-    """, tid=tid)
+        FROM deals d
+        WHERE d.tenant_id = :tid AND d.etapa = 'FECHADO_GANHO' {filtro_vendedor_sql};
+    """, **filtro_params)
     fat_geral = rows_to_dicts(conn, r_fat)[0]
 
-    r_pipe = conn.run("""
-        SELECT COALESCE(SUM(valor_estimado), 0)::float AS pipeline_bruto,
-               COALESCE(SUM(valor_estimado * (probabilidade / 100.0)), 0)::float AS forecast_ponderado,
-               COUNT(*) FILTER (WHERE etapa NOT IN ('FECHADO_GANHO', 'FECHADO_PERDIDO'))::int AS deals_abertos,
-               COUNT(*) FILTER (WHERE etapa = 'FECHADO_GANHO')::int AS deals_ganhos,
-               COUNT(*) FILTER (WHERE etapa = 'FECHADO_PERDIDO')::int AS deals_perdidos
-        FROM deals WHERE tenant_id = :tid;
-    """, tid=tid)
+    r_pipe = conn.run(f"""
+        SELECT COALESCE(SUM(d.valor_estimado), 0)::float AS pipeline_bruto,
+               COALESCE(SUM(d.valor_estimado * (d.probabilidade / 100.0)), 0)::float AS forecast_ponderado,
+               COUNT(*) FILTER (WHERE d.etapa NOT IN ('FECHADO_GANHO', 'FECHADO_PERDIDO'))::int AS deals_abertos,
+               COUNT(*) FILTER (WHERE d.etapa = 'FECHADO_GANHO')::int AS deals_ganhos,
+               COUNT(*) FILTER (WHERE d.etapa = 'FECHADO_PERDIDO')::int AS deals_perdidos
+        FROM deals d
+        WHERE d.tenant_id = :tid {filtro_vendedor_sql};
+    """, **filtro_params)
     pipe_geral = rows_to_dicts(conn, r_pipe)[0]
 
-    r_canal = conn.run("""
+    r_canal = conn.run(f"""
         SELECT a.tipo_cliente,
                COALESCE(SUM(d.valor_estimado), 0)::float AS valor_total,
                COUNT(d.id)::int AS qtd_deals
         FROM deals d
         JOIN accounts a ON a.id = d.account_id
-        WHERE d.tenant_id = :tid AND d.etapa != 'FECHADO_PERDIDO'
+        WHERE d.tenant_id = :tid AND d.etapa != 'FECHADO_PERDIDO' {filtro_vendedor_sql}
         GROUP BY a.tipo_cliente;
-    """, tid=tid)
+    """, **filtro_params)
     canais = {row[0]: {"valor": float(row[1]), "qtd": int(row[2])} for row in r_canal}
 
-    r_etapas = conn.run("""
-        SELECT etapa, COUNT(*)::int AS qtd, COALESCE(SUM(valor_estimado), 0)::float AS valor
-        FROM deals WHERE tenant_id = :tid
-        GROUP BY etapa;
-    """, tid=tid)
+    r_etapas = conn.run(f"""
+        SELECT d.etapa, COUNT(*)::int AS qtd, COALESCE(SUM(d.valor_estimado), 0)::float AS valor
+        FROM deals d
+        WHERE d.tenant_id = :tid {filtro_vendedor_sql}
+        GROUP BY d.etapa;
+    """, **filtro_params)
     por_etapa = rows_to_dicts(conn, r_etapas)
 
     r_users = conn.run("""
@@ -605,7 +644,6 @@ def obter_resumo_dashboards(user: dict = Depends(get_current_user)):
     """, tid=tid)
     pipe_ind = rows_to_dicts(conn, r_vend_pipe)[0]
 
-    # Carteira Prioritária enriquecida com os dados de Entrega alimentados pela Logística!
     r_vend_carteira = conn.run(f"""
         SELECT a.id::text, a.empresa_clinica, a.nome_contato, a.tipo_cliente, a.estagio_relacionamento,
                a.consumo_estimado_kg_mes::float, a.whatsapp,
@@ -613,13 +651,10 @@ def obter_resumo_dashboards(user: dict = Depends(get_current_user)):
                TO_CHAR(last_ord.data_entrega_cliente AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS data_entrega_cliente_fmt,
                COALESCE(last_ord.entregue_no_prazo, TRUE) AS entregue_no_prazo,
                last_ord.recebedor_nome,
-               last_ord.transportadora,
-               last_ord.codigo_rastreio,
                EXTRACT(DAY FROM (NOW() - last_ord.data_entrega_cliente))::int AS dias_desde_entrega
         FROM accounts a
         LEFT JOIN LATERAL (
-            SELECT bo.status_faturamento, bo.data_entrega_cliente, bo.entregue_no_prazo,
-                   bo.recebedor_nome, bo.transportadora, bo.codigo_rastreio
+            SELECT bo.status_faturamento, bo.data_entrega_cliente, bo.entregue_no_prazo, bo.recebedor_nome
             FROM billing_orders bo
             WHERE bo.account_id = a.id
             ORDER BY COALESCE(bo.data_entrega_cliente, bo.criado_em) DESC
@@ -638,6 +673,7 @@ def obter_resumo_dashboards(user: dict = Depends(get_current_user)):
 
     return {
         "gestor": {
+            "filtro_vendedor_id": vendedor_id or "TODOS",
             "receita_faturada": fat_geral["total_fechado"],
             "qtd_pedidos_faturados": fat_geral["qtd_vendas"],
             "pipeline_bruto": pipe_geral["pipeline_bruto"],
@@ -796,15 +832,17 @@ def atualizar_produto(product_id: str, payload: ProductUpdateRequest, user: dict
         raise HTTPException(status_code=400, detail=str(e))
 
 # ==============================================================================
-# CLIENTES & LEADS
+# CLIENTES & LEADS (COM ENDEREÇO COMPLETO + IMPORTAÇÃO DE PLANILHA XLSX)
 # ==============================================================================
 @app.get("/api/accounts")
 def listar_clientes(user: dict = Depends(get_current_user)):
     conn = get_db()
+    ensure_schema_evolutions(conn)
     rows = conn.run("""
         SELECT a.id::text, a.owner_id::text, COALESCE(u.nome, 'Não atribuído') AS vendedor_responsavel,
                a.tipo_cliente, a.estagio_relacionamento, a.origem_captacao, a.nome_contato,
-               a.empresa_clinica, a.documento_cro_cnpj, a.whatsapp, a.cidade, a.uf,
+               a.empresa_clinica, a.documento_cro_cnpj, a.whatsapp,
+               a.cep, a.logradouro, a.numero, a.complemento, a.bairro, a.cidade, a.uf, a.especialidade,
                a.impressoras_3d, a.consumo_estimado_kg_mes::float,
                (SELECT COUNT(*) FROM billing_orders bo WHERE bo.account_id = a.id)::int AS total_pedidos_historico
         FROM accounts a
@@ -836,20 +874,23 @@ def criar_cliente_com_fluxo(payload: AccountCreateRequest, user: dict = Depends(
             INSERT INTO accounts (
                 tenant_id, owner_id, tipo_cliente, estagio_relacionamento, origem_captacao,
                 nome_contato, empresa_clinica, documento_cro_cnpj, whatsapp, email,
-                cidade, uf, impressoras_3d, aplicacoes_principais, consumo_estimado_kg_mes,
-                ultima_compra_em
+                cep, logradouro, numero, complemento, bairro, cidade, uf, especialidade,
+                impressoras_3d, aplicacoes_principais, consumo_estimado_kg_mes, ultima_compra_em
             )
             VALUES (
                 :tid, :oid, :tipo, :est, :orig,
                 :contato, :emp, :doc, :wa, :em,
-                :cid, :uf, CAST(:imp AS jsonb), CAST(:apl AS jsonb), :cons,
+                :cep, :logr, :num, :comp, :bairro, :cid, :uf, :esp,
+                CAST(:imp AS jsonb), CAST(:apl AS jsonb), :cons,
                 CASE WHEN :is_base THEN NOW() - INTERVAL '30 days' ELSE NULL END
             )
             RETURNING id::text, tipo_cliente, estagio_relacionamento, nome_contato, empresa_clinica, documento_cro_cnpj, whatsapp;
         """, tid=user["tenant_id"], oid=owner_id, tipo=payload.tipo_cliente, est=estagio_inicial_conta, orig=payload.origem_captacao,
              contato=payload.nome_contato, emp=payload.empresa_clinica, doc=payload.documento_cro_cnpj, wa=payload.whatsapp,
-             em=payload.email, cid=payload.cidade, uf=payload.uf, imp=json.dumps([payload.impressora_3d]),
-             apl=json.dumps([payload.aplicacao_principal]), cons=payload.consumo_estimado_kg_mes, is_base=is_base)
+             em=payload.email, cep=payload.cep, logr=payload.logradouro, num=payload.numero, comp=payload.complemento,
+             bairro=payload.bairro, cid=payload.cidade, uf=payload.uf, esp=payload.especialidade,
+             imp=json.dumps([payload.impressora_3d]), apl=json.dumps([payload.aplicacao_principal]),
+             cons=payload.consumo_estimado_kg_mes, is_base=is_base)
         conta = rows_to_dicts(conn, c_rows)[0]
 
         preco_ref = 149.0 if payload.tipo_cliente == "B2B" else 189.0
@@ -877,9 +918,116 @@ def criar_cliente_com_fluxo(payload: AccountCreateRequest, user: dict = Depends(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+@app.post("/api/accounts/importar-planilha")
+async def importar_clientes_planilha(
+    arquivo: UploadFile = File(...),
+    owner_id: Optional[str] = Form(None),
+    user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))
+):
+    conn = get_db()
+    ensure_schema_evolutions(conn)
+    if not arquivo.filename.lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(status_code=400, detail="Envie um arquivo Excel (.xlsx) válido.")
+
+    raw_bytes = await arquivo.read()
+    wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), data_only=True)
+    ws = wb["Dentistas e Clínicas BH"] if "Dentistas e Clínicas BH" in wb.sheetnames else wb.active
+
+    rows_iter = list(ws.iter_rows(values_only=True))
+    if len(rows_iter) < 2:
+        raise HTTPException(status_code=400, detail="Planilha vazia ou sem linhas de dados.")
+
+    headers = [str(h or "").strip().lower() for h in rows_iter[0]]
+    def col_idx(keywords):
+        for idx, h in enumerate(headers):
+            if any(k in h for k in keywords):
+                return idx
+        return None
+
+    idx_emp = col_idx(["razão social", "razao social", "clínica", "clinica", "dentista"])
+    idx_cont = col_idx(["contato"])
+    idx_doc = col_idx(["cnpj", "cro"])
+    idx_wa = col_idx(["whatsapp", "telefone"])
+    idx_esp = col_idx(["especialidade", "categoria"])
+    idx_end = col_idx(["endereço", "endereco", "bairro"])
+
+    if idx_emp is None:
+        raise HTTPException(status_code=400, detail="Coluna 'Razão Social / Clínica ou Nome do Dentista' não encontrada na planilha.")
+
+    candidato_owner = owner_id or (user["sub"] if user["perfil"] == "vendedor" else None)
+    vendedor_id = resolve_valid_user_id(conn, user["tenant_id"], candidato_owner)
+
+    existentes_rows = conn.run("SELECT LOWER(TRIM(empresa_clinica)) FROM accounts WHERE tenant_id = :tid;", tid=user["tenant_id"])
+    existentes_set = {r[0] for r in existentes_rows if r[0]}
+
+    importados = 0
+    ignorados = 0
+
+    for row in rows_iter[1:]:
+        if not row or idx_emp >= len(row) or not row[idx_emp]:
+            continue
+        empresa = str(row[idx_emp]).strip()
+        if not empresa or empresa.lower() in existentes_set:
+            ignorados += 1
+            continue
+
+        contato_raw = str(row[idx_cont]).strip() if (idx_cont is not None and idx_cont < len(row) and row[idx_cont]) else ""
+        if not contato_raw or "não informado" in contato_raw.lower():
+            contato = "A identificar"
+        else:
+            contato = contato_raw
+
+        doc_raw = str(row[idx_doc]).strip() if (idx_doc is not None and idx_doc < len(row) and row[idx_doc]) else ""
+        doc_digits = re.sub(r"\D", "", doc_raw)
+        is_cnpj = ("/" in doc_raw) or len(doc_digits) >= 13 or any(k in empresa.lower() for k in ["odontologia", "clínica", "clinica", "implantes", "saúde", "saude", "centro", "instituto", "lab", "studio", "spa"])
+        tipo_cli = "B2B" if is_cnpj else "B2C"
+        doc_final = doc_raw if (doc_raw and "não informado" not in doc_raw.lower()) else ("Pendente CNPJ" if tipo_cli == "B2B" else "Pendente CRO")
+
+        wa_raw = str(row[idx_wa]).strip() if (idx_wa is not None and idx_wa < len(row) and row[idx_wa]) else ""
+        wa_final = wa_raw if (wa_raw and "não informado" not in wa_raw.lower()) else "(31) 00000-0000"
+
+        esp_raw = str(row[idx_esp]).strip() if (idx_esp is not None and idx_esp < len(row) and row[idx_esp]) else "Odontologia Geral"
+        end_raw = str(row[idx_end]).strip() if (idx_end is not None and idx_end < len(row) and row[idx_end]) else ""
+
+        c_rows = conn.run("""
+            INSERT INTO accounts (
+                tenant_id, owner_id, tipo_cliente, estagio_relacionamento, origem_captacao,
+                nome_contato, empresa_clinica, documento_cro_cnpj, whatsapp,
+                logradouro, bairro, cidade, uf, especialidade,
+                impressoras_3d, aplicacoes_principais, consumo_estimado_kg_mes
+            )
+            VALUES (
+                :tid, :oid, :tipo, 'LEAD', 'IMPORTACAO_PLANILHA',
+                :contato, :emp, :doc, :wa,
+                :logr, :bairro, 'Belo Horizonte', 'MG', :esp,
+                '["Impressora 3D Dental"]'::jsonb, '["Resinas Odontológicas"]'::jsonb, 3.0
+            )
+            RETURNING id::text;
+        """, tid=user["tenant_id"], oid=vendedor_id, tipo=tipo_cli, contato=contato, emp=empresa,
+             doc=doc_final, wa=wa_final, logr=end_raw, bairro=end_raw[:100], esp=esp_raw[:150])
+
+        acc_id = c_rows[0][0]
+        valor_est = round(3.0 * (149.0 if tipo_cli == "B2B" else 189.0), 2)
+        titulo_deal = f"[Importação BH • Aquisição] {empresa} (3.0kg)"
+        d_rows = conn.run("""
+            INSERT INTO deals (tenant_id, account_id, user_id, titulo, etapa, valor_estimado, probabilidade)
+            VALUES (:tid, :aid, :uid, :tit, 'NOVO_LEAD', :val, 10)
+            RETURNING id::text;
+        """, tid=user["tenant_id"], aid=acc_id, uid=vendedor_id, tit=titulo_deal, val=valor_est)
+
+        existentes_set.add(empresa.lower())
+        importados += 1
+
+    return {
+        "importados": importados,
+        "ignorados_duplicados": ignorados,
+        "arquivo": arquivo.filename
+    }
+
 @app.patch("/api/accounts/{account_id}")
 def editar_cliente_e_reatribuir(account_id: str, payload: AccountUpdateRequest, user: dict = Depends(require_roles(["admin"]))):
     conn = get_db()
+    ensure_schema_evolutions(conn)
     try:
         ant_rows = conn.run("""
             SELECT a.id::text, a.owner_id::text, COALESCE(u.nome, 'N/A') AS vend_ant, a.empresa_clinica
@@ -904,11 +1052,20 @@ def editar_cliente_e_reatribuir(account_id: str, payload: AccountUpdateRequest, 
                 empresa_clinica = :emp,
                 documento_cro_cnpj = :doc,
                 whatsapp = :wa,
+                cep = :cep,
+                logradouro = :logr,
+                numero = :num,
+                complemento = :comp,
+                bairro = :bairro,
+                cidade = :cid,
+                uf = :uf,
                 consumo_estimado_kg_mes = :cons
             WHERE id = :aid AND tenant_id = :tid;
         """, oid=novo_owner_id, tipo=payload.tipo_cliente, est=payload.estagio_relacionamento,
              contato=payload.nome_contato, emp=payload.empresa_clinica, doc=payload.documento_cro_cnpj,
-             wa=payload.whatsapp, cons=payload.consumo_estimado_kg_mes, aid=account_id, tid=user["tenant_id"])
+             wa=payload.whatsapp, cep=payload.cep, logr=payload.logradouro, num=payload.numero,
+             comp=payload.complemento, bairro=payload.bairro, cid=payload.cidade, uf=payload.uf,
+             cons=payload.consumo_estimado_kg_mes, aid=account_id, tid=user["tenant_id"])
 
         deals_abertos = conn.run("""
             UPDATE deals
@@ -925,11 +1082,7 @@ def editar_cliente_e_reatribuir(account_id: str, payload: AccountUpdateRequest, 
                     d_row[1], d_row[1]
                 )
 
-        return {
-            "message": "Cliente atualizado com sucesso",
-            "vendedor_responsavel": novo_vend_nome,
-            "deals_transferidos": len(deals_abertos)
-        }
+        return {"message": "Cliente atualizado com sucesso", "vendedor_responsavel": novo_vend_nome}
     except HTTPException:
         raise
     except Exception as e:
@@ -972,7 +1125,7 @@ def criar_oportunidade_cliente_base(account_id: str, payload: NovaOportunidadeBa
     return deal
 
 # ==============================================================================
-# DEALS, EXCLUSÃO, AUDITORIA & ORÇAMENTOS
+# DEALS, DESFAZER ÚLTIMA AÇÃO, EXCLUSÃO, AUDITORIA & ORÇAMENTOS
 # ==============================================================================
 @app.get("/api/deals")
 def listar_deals(user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
@@ -982,13 +1135,26 @@ def listar_deals(user: dict = Depends(require_roles(["admin", "gestor", "vendedo
         SELECT d.id::text, COALESCE(d.numero_oportunidade, 0)::int AS numero_oportunidade,
                ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade,
                d.titulo, d.etapa, d.valor_estimado::float, d.probabilidade,
-               d.motivo_perda, d.concorrente_citado, d.preco_concorrente_kg::float,
+               d.motivo_perda, d.observacao_perda, d.concorrente_citado, d.preco_concorrente_kg::float,
+               TO_CHAR(d.criado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') AS criado_em_fmt,
+               TO_CHAR(d.atualizado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') AS atualizado_em_fmt,
                a.id::text AS account_id, a.tipo_cliente, a.estagio_relacionamento,
                a.nome_contato, a.empresa_clinica, a.documento_cro_cnpj, a.whatsapp,
-               u.id::text AS vendedor_id, u.nome AS vendedor_nome
+               a.cep, a.logradouro, a.numero, a.bairro, a.cidade, a.uf,
+               u.id::text AS vendedor_id, u.nome AS vendedor_nome,
+               b.codigo_budget, b.itens AS itens_budget,
+               bo.status_faturamento, bo.numero_nfe, bo.codigo_rastreio, bo.transportadora,
+               TO_CHAR(bo.data_entrega_cliente AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS data_entrega_fmt
         FROM deals d
         JOIN accounts a ON a.id = d.account_id
         JOIN users u ON u.id = d.user_id
+        LEFT JOIN LATERAL (
+            SELECT codigo_budget, itens FROM budgets WHERE deal_id = d.id ORDER BY criado_em DESC LIMIT 1
+        ) b ON TRUE
+        LEFT JOIN LATERAL (
+            SELECT status_faturamento, numero_nfe, codigo_rastreio, transportadora, data_entrega_cliente
+            FROM billing_orders WHERE deal_id = d.id ORDER BY criado_em DESC LIMIT 1
+        ) bo ON TRUE
         WHERE d.tenant_id = :tid
         ORDER BY d.atualizado_em DESC;
     """, tid=user["tenant_id"])
@@ -1024,12 +1190,14 @@ def atualizar_etapa_deal(deal_id: str, payload: DealStageUpdateRequest, user: di
         UPDATE deals
         SET etapa = :et, probabilidade = :prob,
             motivo_perda = COALESCE(:mp, motivo_perda),
+            observacao_perda = COALESCE(:obsp, observacao_perda),
             concorrente_citado = COALESCE(:conc, concorrente_citado),
             preco_concorrente_kg = COALESCE(:pconc, preco_concorrente_kg),
             atualizado_em = NOW()
         WHERE id = :did;
     """, et=nova_etapa, prob=PROB_ETAPA[nova_etapa], mp=payload.motivo_perda,
-         conc=payload.concorrente_citado, pconc=payload.preco_concorrente_kg, did=deal_id)
+         obsp=payload.observacao_perda, conc=payload.concorrente_citado,
+         pconc=payload.preco_concorrente_kg, did=deal_id)
 
     if nova_etapa == "QUALIFICACAO_TECNICA" and estagio_conta_atual == "LEAD":
         novo_estagio_conta = "PROSPECT"
@@ -1054,7 +1222,8 @@ def atualizar_etapa_deal(deal_id: str, payload: DealStageUpdateRequest, user: di
         """, tid=user["tenant_id"], did=deal_id, bid=bud_id, aid=deal["account_id"], uid=deal["user_id"], val=deal["valor_estimado"])
         billing_created = rows_to_dicts(conn, bo_rows)[0]
 
-    detalhe_perda = f" | Motivo: {payload.motivo_perda} (Concorrente: {payload.concorrente_citado or 'N/I'})" if nova_etapa == "FECHADO_PERDIDO" else ""
+    obs_txt = f" | Obs: {payload.observacao_perda}" if payload.observacao_perda else ""
+    detalhe_perda = f" | Motivo: {payload.motivo_perda} (Concorrente: {payload.concorrente_citado or 'N/I'}){obs_txt}" if nova_etapa == "FECHADO_PERDIDO" else ""
     detalhe_conta = f" | Conta: {estagio_conta_atual} -> {novo_estagio_conta}" if novo_estagio_conta != estagio_conta_atual else ""
     gatilho_txt = payload.evento_gatilho or f"[{user['nome']}] Moveu '{deal['empresa_clinica']}' de {etapa_ant} para {nova_etapa}{detalhe_conta}{detalhe_perda}"
 
@@ -1067,6 +1236,77 @@ def atualizar_etapa_deal(deal_id: str, payload: DealStageUpdateRequest, user: di
         "estagio_conta": novo_estagio_conta,
         "billing_order": billing_created
     }
+
+@app.post("/api/deals/{deal_id}/desfazer")
+def desfazer_ultima_acao_deal(deal_id: str, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
+    conn = get_db()
+    ensure_schema_evolutions(conn)
+
+    d_rows = conn.run("""
+        SELECT d.id::text, d.etapa, d.account_id::text, d.user_id::text, a.empresa_clinica
+        FROM deals d
+        JOIN accounts a ON a.id = d.account_id
+        WHERE d.id = :did AND d.tenant_id = :tid;
+    """, did=deal_id, tid=user["tenant_id"])
+    if not d_rows:
+        raise HTTPException(status_code=404, detail="Oportunidade não encontrada.")
+    deal = rows_to_dicts(conn, d_rows)[0]
+
+    if user["perfil"] == "vendedor" and deal["user_id"] != user["sub"]:
+        raise HTTPException(status_code=403, detail="Você só pode desfazer ações da sua própria carteira.")
+
+    # Busca o último log com etapa_anterior diferente da atual
+    log_rows = conn.run("""
+        SELECT id::text, etapa_anterior, etapa_nova
+        FROM automation_logs
+        WHERE deal_id = :did AND tenant_id = :tid AND etapa_anterior IS NOT NULL AND etapa_anterior <> :et_atual
+        ORDER BY executado_em DESC
+        LIMIT 1;
+    """, did=deal_id, tid=user["tenant_id"], et_atual=deal["etapa"])
+
+    # Fallback para ordem sequencial do funil se não houver log com etapa_anterior
+    ordem_etapas = ["NOVO_LEAD", "QUALIFICACAO_TECNICA", "AMOSTRA_CALIBRACAO", "BUDGET_ENVIADO", "NEGOCIACAO", "FECHADO_GANHO"]
+    if log_rows:
+        etapa_destino = log_rows[0][1]
+    elif deal["etapa"] in ordem_etapas and ordem_etapas.index(deal["etapa"]) > 0:
+        etapa_destino = ordem_etapas[ordem_etapas.index(deal["etapa"]) - 1]
+    elif deal["etapa"] == "FECHADO_PERDIDO":
+        etapa_destino = "NEGOCIACAO"
+    else:
+        raise HTTPException(status_code=400, detail="A oportunidade já está na etapa inicial (Novo Lead) e não possui ação anterior para desfazer.")
+
+    # Se estava em FECHADO_GANHO e ainda não foi entregue/faturado com NF-e, remove ordem pendente de faturamento
+    if deal["etapa"] == "FECHADO_GANHO":
+        bo_check = conn.run("SELECT COUNT(*)::int FROM billing_orders WHERE deal_id = :did AND numero_nfe IS NOT NULL;", did=deal_id)
+        if bo_check and int(bo_check[0][0]) > 0:
+            raise HTTPException(status_code=400, detail="Não é possível desfazer fechamento de oportunidade que já possui NF-e emitida.")
+        conn.run("DELETE FROM billing_orders WHERE deal_id = :did AND numero_nfe IS NULL;", did=deal_id)
+
+    conn.run("""
+        UPDATE deals
+        SET etapa = :et_dest,
+            probabilidade = :prob,
+            motivo_perda = CASE WHEN :et_atual = 'FECHADO_PERDIDO' THEN NULL ELSE motivo_perda END,
+            observacao_perda = CASE WHEN :et_atual = 'FECHADO_PERDIDO' THEN NULL ELSE observacao_perda END,
+            atualizado_em = NOW()
+        WHERE id = :did;
+    """, et_dest=etapa_destino, prob=PROB_ETAPA.get(etapa_destino, 10), et_atual=deal["etapa"], did=deal_id)
+
+    if etapa_destino == "NOVO_LEAD":
+        conn.run("UPDATE accounts SET estagio_relacionamento = 'LEAD' WHERE id = :aid;", aid=deal["account_id"])
+    elif etapa_destino in ("QUALIFICACAO_TECNICA", "AMOSTRA_CALIBRACAO", "BUDGET_ENVIADO", "NEGOCIACAO"):
+        # Só rebaixa para PROSPECT se não houver outras vendas ganhas daquela conta
+        outras_ganhas = conn.run("SELECT COUNT(*)::int FROM deals WHERE account_id = :aid AND etapa = 'FECHADO_GANHO' AND id <> :did;", aid=deal["account_id"], did=deal_id)
+        if not outras_ganhas or int(outras_ganhas[0][0]) == 0:
+            conn.run("UPDATE accounts SET estagio_relacionamento = 'PROSPECT' WHERE id = :aid;", aid=deal["account_id"])
+
+    registrar_auditoria(
+        conn, user["tenant_id"], deal_id,
+        f"[{user['nome']}] Desfez última ação de '{deal['empresa_clinica']}': retornou de {deal['etapa']} para {etapa_destino}.",
+        deal["etapa"], etapa_destino
+    )
+
+    return {"deal_id": deal_id, "etapa_anterior": deal["etapa"], "etapa_restaurada": etapa_destino}
 
 @app.delete("/api/deals/{deal_id}")
 def excluir_oportunidade_negocio(deal_id: str, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
@@ -1100,9 +1340,19 @@ def excluir_oportunidade_negocio(deal_id: str, user: dict = Depends(require_role
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/api/auditoria/logs")
-def listar_logs_auditoria(user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
+def listar_logs_auditoria(vendedor_id: Optional[str] = None, user: dict = Depends(require_roles(["admin", "gestor", "vendedor"]))):
     conn = get_db()
-    rows = conn.run("""
+    filtro_sql = ""
+    params: Dict[str, Any] = {"tid": user["tenant_id"]}
+    if vendedor_id and vendedor_id.strip() and vendedor_id != "TODOS":
+        try:
+            uuid.UUID(vendedor_id.strip())
+            filtro_sql = " AND d.user_id = :vid "
+            params["vid"] = vendedor_id.strip()
+        except Exception:
+            pass
+
+    rows = conn.run(f"""
         SELECT l.id::text, l.evento_gatilho, l.etapa_anterior, l.etapa_nova,
                TO_CHAR(l.executado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI:SS') AS data_hora,
                d.titulo AS deal_titulo, a.empresa_clinica, a.estagio_relacionamento,
@@ -1111,10 +1361,10 @@ def listar_logs_auditoria(user: dict = Depends(require_roles(["admin", "gestor",
         JOIN deals d ON d.id = l.deal_id
         JOIN accounts a ON a.id = d.account_id
         JOIN users u ON u.id = d.user_id
-        WHERE l.tenant_id = :tid
+        WHERE l.tenant_id = :tid {filtro_sql}
         ORDER BY l.executado_em DESC
         LIMIT 50;
-    """, tid=user["tenant_id"])
+    """, **params)
     return rows_to_dicts(conn, rows)
 
 @app.post("/api/budgets")
@@ -1167,14 +1417,13 @@ def listar_budgets(user: dict = Depends(get_current_user)):
     return rows_to_dicts(conn, rows)
 
 # ==============================================================================
-# FATURAMENTO & LOGÍSTICA (SEPARAÇÃO -> EMBALAGEM -> TRANSPORTADORA -> ENTREGA)
+# FATURAMENTO & LOGÍSTICA
 # ==============================================================================
 @app.get("/api/faturamento/fila")
 def listar_fila_faturamento(user: dict = Depends(require_roles(["admin", "faturista", "gestor", "vendedor", "logistica"]))):
     conn = get_db()
     ensure_schema_evolutions(conn)
 
-    # Sincroniza automaticamente qualquer Deal 'FECHADO_GANHO' que ainda não tenha ordem na fila de Faturamento/Logística
     conn.run("""
         INSERT INTO billing_orders (tenant_id, deal_id, budget_id, account_id, vendedor_id, status_faturamento, valor_faturado, data_prevista_entrega)
         SELECT d.tenant_id,
@@ -1198,9 +1447,8 @@ def listar_fila_faturamento(user: dict = Depends(require_roles(["admin", "faturi
                TO_CHAR(bo.data_prevista_entrega, 'YYYY-MM-DD') AS data_prevista_iso,
                TO_CHAR(bo.data_prevista_entrega, 'DD/MM/YYYY') AS data_prevista_fmt,
                TO_CHAR(bo.data_entrega_cliente AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS data_entrega_fmt,
-               TO_CHAR(bo.criado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') AS pedido_criado_fmt,
                a.empresa_clinica AS empresa, a.nome_contato AS contato, a.documento_cro_cnpj AS documento,
-               a.tipo_cliente AS tipo, a.cidade, a.uf, a.whatsapp,
+               a.tipo_cliente AS tipo, a.logradouro, a.numero, a.bairro, a.cidade, a.uf, a.whatsapp,
                u.nome AS vendedor, b.codigo_budget, b.itens AS itens_pedido,
                ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade
         FROM billing_orders bo
@@ -1220,6 +1468,7 @@ def listar_fila_faturamento(user: dict = Depends(require_roles(["admin", "faturi
 @app.patch("/api/faturamento/{order_id}")
 def atualizar_faturamento(order_id: str, payload: FaturamentoUpdateRequest, user: dict = Depends(require_roles(["admin", "faturista", "gestor"]))):
     conn = get_db()
+    ensure_schema_evolutions(conn)
     fat_id = resolve_valid_user_id(conn, user["tenant_id"], user["sub"])
     rows = conn.run("""
         UPDATE billing_orders
@@ -1242,7 +1491,6 @@ def atualizar_faturamento(order_id: str, payload: FaturamentoUpdateRequest, user
 def atualizar_etapa_logistica(order_id: str, payload: LogisticaUpdateRequest, user: dict = Depends(require_roles(["admin", "logistica", "gestor"]))):
     conn = get_db()
     ensure_schema_evolutions(conn)
-    ensure_billing_status_constraint(conn)
     acao = payload.acao.upper().strip()
 
     if acao == "SEPARAR_EMBALAR":
@@ -1258,11 +1506,7 @@ def atualizar_etapa_logistica(order_id: str, payload: LogisticaUpdateRequest, us
         if not rows:
             raise HTTPException(status_code=404, detail="Ordem não encontrada")
         upd = rows_to_dicts(conn, rows)[0]
-        registrar_auditoria(
-            conn, user["tenant_id"], upd["deal_id"],
-            f"[{user['nome']} • Logística] Realizou separação e embalagem do pedido.",
-            "FECHADO_GANHO", "FECHADO_GANHO"
-        )
+        registrar_auditoria(conn, user["tenant_id"], upd["deal_id"], f"[{user['nome']} • Logística] Realizou separação e embalagem.", "FECHADO_GANHO", "FECHADO_GANHO")
         return {"status": "EM_SEPARACAO_EMBALAGEM", "order": upd}
 
     elif acao == "DESPACHAR_TRANSPORTADORA":
@@ -1276,17 +1520,11 @@ def atualizar_etapa_logistica(order_id: str, payload: LogisticaUpdateRequest, us
                 observacao_logistica = COALESCE(:obs, observacao_logistica)
             WHERE id = :oid AND tenant_id = :tid
             RETURNING id::text, deal_id::text, account_id::text, status_faturamento, transportadora, codigo_rastreio;
-        """, transp=payload.transportadora or "", rast=payload.codigo_rastreio or "",
-             prev=payload.data_prevista_entrega or "", obs=payload.observacao_logistica,
-             oid=order_id, tid=user["tenant_id"])
+        """, transp=payload.transportadora or "", rast=payload.codigo_rastreio or "", prev=payload.data_prevista_entrega or "", obs=payload.observacao_logistica, oid=order_id, tid=user["tenant_id"])
         if not rows:
             raise HTTPException(status_code=404, detail="Ordem não encontrada")
         upd = rows_to_dicts(conn, rows)[0]
-        registrar_auditoria(
-            conn, user["tenant_id"], upd["deal_id"],
-            f"[{user['nome']} • Logística] Despachou pedido via {upd['transportadora']} (Rastreio: {upd['codigo_rastreio'] or 'N/I'}).",
-            "FECHADO_GANHO", "FECHADO_GANHO"
-        )
+        registrar_auditoria(conn, user["tenant_id"], upd["deal_id"], f"[{user['nome']} • Logística] Despachou via {upd['transportadora']}.", "FECHADO_GANHO", "FECHADO_GANHO")
         return {"status": "DESPACHADO_TRANSPORTADORA", "order": upd}
 
     elif acao == "CONFIRMAR_ENTREGA":
@@ -1302,25 +1540,39 @@ def atualizar_etapa_logistica(order_id: str, payload: LogisticaUpdateRequest, us
             RETURNING id::text, deal_id::text, account_id::text, status_faturamento,
                       TO_CHAR(data_entrega_cliente AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS data_entrega_fmt,
                       recebedor_nome, entregue_no_prazo;
-        """, dt_ent=data_ent_param, rec=payload.recebedor_nome or "", no_prazo=payload.entregue_no_prazo,
-             obs=payload.observacao_logistica, oid=order_id, tid=user["tenant_id"])
+        """, dt_ent=data_ent_param, rec=payload.recebedor_nome or "", no_prazo=payload.entregue_no_prazo, obs=payload.observacao_logistica, oid=order_id, tid=user["tenant_id"])
         if not rows:
             raise HTTPException(status_code=404, detail="Ordem não encontrada")
         upd = rows_to_dicts(conn, rows)[0]
-        sla_txt = "NO PRAZO DESEJADO" if upd["entregue_no_prazo"] else "COM ATRASO"
-        registrar_auditoria(
-            conn, user["tenant_id"], upd["deal_id"],
-            f"[{user['nome']} • Logística] Confirmou entrega ao cliente em {upd['data_entrega_fmt']} ({sla_txt} • Recebedor: {upd['recebedor_nome']}). Carteira do vendedor atualizada para recorrência.",
-            "FECHADO_GANHO", "FECHADO_GANHO"
-        )
+        registrar_auditoria(conn, user["tenant_id"], upd["deal_id"], f"[{user['nome']} • Logística] Confirmou entrega em {upd['data_entrega_fmt']}.", "FECHADO_GANHO", "FECHADO_GANHO")
         return {"status": "ENTREGUE_CLIENTE", "order": upd}
 
     else:
         raise HTTPException(status_code=400, detail="Ação logística inválida.")
 
 # ==============================================================================
-# WHATSAPP
+# WHATSAPP & CADASTRO DE TEMPLATES PERSONALIZADOS
 # ==============================================================================
+@app.get("/api/whatsapp-templates")
+def listar_templates_whatsapp(user: dict = Depends(get_current_user)):
+    conn = get_db()
+    ensure_schema_evolutions(conn)
+    rows = conn.run("SELECT id::text, titulo, conteudo FROM whatsapp_templates WHERE tenant_id = :tid ORDER BY criado_em ASC;", tid=user["tenant_id"])
+    return rows_to_dicts(conn, rows)
+
+@app.post("/api/whatsapp-templates")
+def criar_template_whatsapp(payload: WhatsAppTemplateCreateRequest, user: dict = Depends(get_current_user)):
+    if not payload.titulo.strip() or not payload.conteudo.strip():
+        raise HTTPException(status_code=400, detail="Informe título e texto da mensagem.")
+    conn = get_db()
+    ensure_schema_evolutions(conn)
+    rows = conn.run("""
+        INSERT INTO whatsapp_templates (tenant_id, titulo, conteudo)
+        VALUES (:tid, :tit, :msg)
+        RETURNING id::text, titulo, conteudo;
+    """, tid=user["tenant_id"], tit=payload.titulo.strip(), msg=payload.conteudo.strip())
+    return rows_to_dicts(conn, rows)[0]
+
 @app.get("/api/whatsapp/{account_id}")
 def listar_mensagens_whatsapp(account_id: str, user: dict = Depends(get_current_user)):
     conn = get_db()
