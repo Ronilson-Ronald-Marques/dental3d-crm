@@ -1361,9 +1361,14 @@
     ];
 
     async function carregarDealsKanban() {
-      const res = await fetch('/api/deals', { headers: { 'Authorization': `Bearer ${token}` } });
-      dealsCache = await res.json();
       const board = document.getElementById('kanban-board');
+      const res = await fetch('/api/deals', { headers: { 'Authorization': `Bearer ${token}` } });
+      const payload = await res.json();
+      if (!res.ok || !Array.isArray(payload)) {
+        board.innerHTML = `<div class="p-4 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs">Erro ao carregar oportunidades do Funil: ${payload.detail || 'Falha na API'}</div>`;
+        return;
+      }
+      dealsCache = payload;
 
       board.innerHTML = ETAPAS.map((etapa, idxEtapa) => {
         const cards = dealsCache.filter(d => d.etapa === etapa.id);

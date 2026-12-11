@@ -1132,7 +1132,8 @@ def listar_deals(user: dict = Depends(require_roles(["admin", "gestor", "vendedo
     conn = get_db()
     ensure_schema_evolutions(conn)
     rows = conn.run("""
-        SELECT d.id::text, COALESCE(d.numero_oportunidade, 0)::int AS numero_oportunidade,
+        SELECT d.id::text,
+               COALESCE(d.numero_oportunidade, 0)::int AS numero_oportunidade,
                ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade,
                d.titulo, d.etapa, d.valor_estimado::float, d.probabilidade,
                d.motivo_perda, d.observacao_perda, d.concorrente_citado, d.preco_concorrente_kg::float,
@@ -1140,11 +1141,16 @@ def listar_deals(user: dict = Depends(require_roles(["admin", "gestor", "vendedo
                TO_CHAR(d.atualizado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') AS atualizado_em_fmt,
                a.id::text AS account_id, a.tipo_cliente, a.estagio_relacionamento,
                a.nome_contato, a.empresa_clinica, a.documento_cro_cnpj, a.whatsapp,
-               a.cep, a.logradouro, a.numero, a.bairro, a.cidade, a.uf,
+               to_jsonb(a)->>'cep' AS cep,
+               to_jsonb(a)->>'logradouro' AS logradouro,
+               to_jsonb(a)->>'numero' AS numero,
+               to_jsonb(a)->>'bairro' AS bairro,
+               a.cidade, a.uf,
                u.id::text AS vendedor_id, u.nome AS vendedor_nome,
                b.codigo_budget, b.itens AS itens_budget,
-               bo.status_faturamento, bo.numero_nfe, bo.codigo_rastreio, bo.transportadora,
-               TO_CHAR(bo.data_entrega_cliente AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS data_entrega_fmt
+               bo.status_faturamento, bo.numero_nfe, bo.codigo_rastreio,
+               to_jsonb(bo)->>'transportadora' AS transportadora,
+               TO_CHAR((to_jsonb(bo)->>'data_entrega_cliente')::timestamptz AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS data_entrega_fmt
         FROM deals d
         JOIN accounts a ON a.id = d.account_id
         JOIN users u ON u.id = d.user_id
@@ -1152,8 +1158,7 @@ def listar_deals(user: dict = Depends(require_roles(["admin", "gestor", "vendedo
             SELECT codigo_budget, itens FROM budgets WHERE deal_id = d.id ORDER BY criado_em DESC LIMIT 1
         ) b ON TRUE
         LEFT JOIN LATERAL (
-            SELECT status_faturamento, numero_nfe, codigo_rastreio, transportadora, data_entrega_cliente
-            FROM billing_orders WHERE deal_id = d.id ORDER BY criado_em DESC LIMIT 1
+            SELECT * FROM billing_orders WHERE deal_id = d.id ORDER BY criado_em DESC LIMIT 1
         ) bo ON TRUE
         WHERE d.tenant_id = :tid
         ORDER BY d.atualizado_em DESC;
