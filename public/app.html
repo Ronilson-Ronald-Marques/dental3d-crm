@@ -12,6 +12,21 @@
     ::-webkit-scrollbar-track { background: #0f172a; }
     ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
     .kanban-col { min-width: 280px; max-width: 280px; }
+    @media print {
+      body * { visibility: hidden !important; }
+      #area-impressao-proposta-pdf, #area-impressao-proposta-pdf * { visibility: visible !important; }
+      #area-impressao-proposta-pdf {
+        position: fixed !important;
+        left: 0 !important;
+        top: 0 !important;
+        width: 100% !important;
+        background: #ffffff !important;
+        color: #0f172a !important;
+        padding: 20px !important;
+        box-shadow: none !important;
+      }
+      .no-print { display: none !important; }
+    }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 font-sans antialiased">
@@ -168,6 +183,90 @@
       <div class="flex justify-end gap-2 pt-2">
         <button onclick="document.getElementById('modal-perda').classList.add('hidden')" class="px-4 py-2 bg-slate-800 rounded-lg">Cancelar</button>
         <button onclick="confirmarOportunidadePerdida()" class="px-4 py-2 bg-red-600 hover:bg-red-500 text-white font-bold rounded-lg">Confirmar Perda</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- MODAL DE PROPOSTA COMERCIAL EM PDF (QUANTUM 3D) -->
+  <div id="modal-proposta-pdf" class="hidden fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-slate-900 border border-cyan-500/40 rounded-2xl max-w-3xl w-full p-5 space-y-4 shadow-2xl my-6">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 no-print">
+        <h3 class="text-sm font-bold text-white"><i class="fa-solid fa-file-pdf text-red-400 mr-1.5"></i>Pré-visualização da Proposta Comercial (PDF)</h3>
+        <div class="flex items-center gap-2">
+          <button onclick="window.print()" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold rounded-lg transition">
+            <i class="fa-solid fa-print mr-1.5"></i> Imprimir / Salvar PDF
+          </button>
+          <button onclick="document.getElementById('modal-proposta-pdf').classList.add('hidden')" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs rounded-lg">
+            Fechar
+          </button>
+        </div>
+      </div>
+
+      <!-- Folha A4 Branca para Impressão/PDF -->
+      <div id="area-impressao-proposta-pdf" class="bg-white text-slate-900 rounded-xl p-8 space-y-6 text-xs">
+        <div class="flex items-start justify-between border-b-2 border-slate-900 pb-4">
+          <div>
+            <h1 class="text-xl font-extrabold tracking-tight text-slate-900">QUANTUM 3D</h1>
+            <p class="text-[11px] font-semibold text-cyan-700">Resinas Odontológicas & Manufatura Aditiva de Alta Precisão</p>
+            <p class="text-[10px] text-slate-500 mt-1">Belo Horizonte • Minas Gerais | Comercial Odontológico B2B & B2C</p>
+          </div>
+          <div class="text-right">
+            <span class="inline-block px-2.5 py-1 rounded bg-slate-900 text-white font-mono font-bold text-xs" id="pdf-codigo-proposta">PROPOSTA Q3D</span>
+            <p class="text-[11px] text-slate-600 mt-1">Emissão: <strong id="pdf-data-emissao"></strong></p>
+            <p class="text-[11px] text-slate-600">Validade: <strong id="pdf-data-validade"></strong></p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4 bg-slate-50 border border-slate-200 rounded-lg p-4">
+          <div>
+            <p class="text-[10px] font-bold uppercase text-slate-500">Destinatário / Cliente</p>
+            <p class="font-bold text-sm text-slate-900 mt-0.5" id="pdf-cli-empresa"></p>
+            <p class="text-slate-700" id="pdf-cli-contato"></p>
+            <p class="text-slate-600" id="pdf-cli-doc"></p>
+          </div>
+          <div>
+            <p class="text-[10px] font-bold uppercase text-slate-500">Enquadramento & Consultor</p>
+            <p class="text-slate-700 mt-0.5">Tabela Comercial: <strong id="pdf-tabela-tipo"></strong></p>
+            <p class="text-slate-700">Oportunidade: <strong id="pdf-op-codigo"></strong></p>
+            <p class="text-slate-700">Consultor Responsável: <strong id="pdf-vendedor-nome"></strong></p>
+          </div>
+        </div>
+
+        <div>
+          <table class="w-full border-collapse text-left">
+            <thead>
+              <tr class="bg-slate-900 text-white text-[11px]">
+                <th class="py-2 px-3 rounded-tl-lg">SKU</th>
+                <th class="py-2 px-3">Descrição do Produto / Resina</th>
+                <th class="py-2 px-3 text-center">Qtd.</th>
+                <th class="py-2 px-3 text-right">Unitário (R$)</th>
+                <th class="py-2 px-3 text-right rounded-tr-lg">Subtotal (R$)</th>
+              </tr>
+            </thead>
+            <tbody id="pdf-tabela-itens" class="divide-y divide-slate-200 border-x border-b border-slate-200"></tbody>
+          </table>
+        </div>
+
+        <div class="flex justify-end">
+          <div class="w-64 bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-1.5">
+            <div class="flex justify-between text-slate-600">
+              <span>Peso Líquido Estimado:</span>
+              <strong id="pdf-peso-total">0 kg</strong>
+            </div>
+            <div class="flex justify-between text-base font-extrabold text-slate-900 pt-2 border-t border-slate-300">
+              <span>TOTAL DA PROPOSTA:</span>
+              <span id="pdf-valor-total" class="text-emerald-700">R$ 0,00</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="border-t border-slate-200 pt-4 text-[10px] text-slate-600 space-y-1">
+          <p class="font-bold text-slate-800 uppercase">Condições Comerciais & Suporte Técnico:</p>
+          <p>• Todos os lotes acompanham tabela de parâmetros calibrados para impressoras LCD/DLP (cura ~2.1s) e laudo técnico ANVISA.</p>
+          <p>• Prazo estimado de despacho: até 24h úteis após confirmação do pedido e emissão da NF-e.</p>
+          <p>• Esta proposta tem validade de 7 dias corridos a partir da data de emissão.</p>
+        </div>
       </div>
     </div>
   </div>
@@ -605,16 +704,33 @@
       </div>
     </section>
 
-    <!-- 5. FUNIL KANBAN (ROLAGEM VERTICAL INDIVIDUALIZADA POR COLUNA PARA ATÉ 4 CARDS VISÍVEIS + BOTÃO DESFAZER) -->
+    <!-- 5. FUNIL KANBAN (COM FILTRO POR VENDEDOR NA VISÃO GESTOR + BUSCA + SCROLL POR COLUNA) -->
     <section id="view-kanban" class="hidden space-y-4">
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-base font-bold text-white">Funil Comercial (Aquisição & Expansão de Base)</h2>
-          <p class="text-xs text-slate-400">Cada coluna comporta até 4 oportunidades visíveis com rolagem vertical individual. Use <strong>Desfazer (↩)</strong> para voltar uma etapa.</p>
+          <p class="text-xs text-slate-400">Até 4 oportunidades visíveis por coluna com rolagem vertical. Use <strong>Desfazer (↩)</strong> para retornar uma etapa.</p>
         </div>
-        <button onclick="carregarDealsKanban()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg text-xs">
-          <i class="fa-solid fa-rotate mr-1"></i> Atualizar Funil
-        </button>
+
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <!-- Busca por Cliente / #OP -->
+          <div class="relative">
+            <i class="fa-solid fa-magnifying-glass text-slate-400 absolute left-3 top-2.5"></i>
+            <input id="kanban-busca-texto" oninput="renderizarColunasKanban()" type="text" placeholder="Buscar clínica, contato ou #OP..." class="bg-slate-950 border border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-white w-56" />
+          </div>
+
+          <!-- Filtro por Vendedor (Visível para Gestor e Admin) -->
+          <div id="box-kanban-filtro-vendedor" class="hidden flex items-center gap-1.5">
+            <label class="text-cyan-300 font-semibold"><i class="fa-solid fa-user-tie mr-1"></i>Vendedor:</label>
+            <select id="kanban-filtro-vendedor" onchange="renderizarColunasKanban()" class="bg-slate-950 border border-cyan-500/50 text-white rounded-lg px-3 py-1.5 font-semibold">
+              <option value="TODOS">Todos os Vendedores</option>
+            </select>
+          </div>
+
+          <button onclick="carregarDealsKanban()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 rounded-lg">
+            <i class="fa-solid fa-rotate mr-1"></i> Atualizar
+          </button>
+        </div>
       </div>
       <div id="kanban-board" class="flex gap-4 overflow-x-auto pb-4 items-start"></div>
     </section>
@@ -643,9 +759,12 @@
             <p class="text-xs text-slate-400">Peso Total: <strong id="budget-peso" class="text-white">0 kg</strong></p>
             <p id="budget-total" class="text-2xl font-bold text-white">R$ 0,00</p>
           </div>
-          <div class="flex justify-end">
+          <div class="flex flex-wrap justify-end gap-2">
+            <button type="button" onclick="abrirPropostaPdfDoFormulario()" class="px-4 py-2.5 bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white border border-cyan-500/40 text-xs font-bold rounded-xl transition">
+              <i class="fa-solid fa-file-pdf mr-1.5"></i> Visualizar / Imprimir Proposta (PDF)
+            </button>
             <button onclick="salvarBudgetNoBanco()" class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition">
-              <i class="fa-solid fa-floppy-disk mr-1.5"></i> Gerar Orçamento & Avançar no Funil
+              <i class="fa-solid fa-floppy-disk mr-1.5"></i> Gravar Orçamento & Avançar no Funil
             </button>
           </div>
         </div>
@@ -1370,8 +1489,42 @@
       }
       dealsCache = payload;
 
+      // Exibe e popula filtro por vendedor na visão de Gestor Comercial e Admin
+      const boxFiltroVend = document.getElementById('box-kanban-filtro-vendedor');
+      const selFiltroVend = document.getElementById('kanban-filtro-vendedor');
+      if (boxFiltroVend && selFiltroVend && ['gestor', 'admin'].includes(CURRENT_USER.perfil)) {
+        boxFiltroVend.classList.remove('hidden');
+        const valorAtual = selFiltroVend.value || 'TODOS';
+        const mapaVendedores = new Map();
+        dealsCache.forEach(d => {
+          if (d.vendedor_id && d.vendedor_nome) mapaVendedores.set(d.vendedor_id, d.vendedor_nome);
+        });
+        selFiltroVend.innerHTML = '<option value="TODOS">Todos os Vendedores</option>' +
+          Array.from(mapaVendedores.entries()).map(([id, nome]) =>
+            `<option value="${id}" ${id === valorAtual ? 'selected' : ''}>${nome}</option>`
+          ).join('');
+      }
+
+      renderizarColunasKanban();
+    }
+
+    function renderizarColunasKanban() {
+      const board = document.getElementById('kanban-board');
+      const termoBusca = (document.getElementById('kanban-busca-texto')?.value || '').toLowerCase().trim();
+      const vendSelecionado = document.getElementById('kanban-filtro-vendedor')?.value || 'TODOS';
+
+      const dealsFiltrados = dealsCache.filter(d => {
+        const matchVend = (vendSelecionado === 'TODOS') || (d.vendedor_id === vendSelecionado);
+        const matchTexto = !termoBusca ||
+          (d.empresa_clinica || '').toLowerCase().includes(termoBusca) ||
+          (d.nome_contato || '').toLowerCase().includes(termoBusca) ||
+          (d.codigo_oportunidade || '').toLowerCase().includes(termoBusca) ||
+          (d.vendedor_nome || '').toLowerCase().includes(termoBusca);
+        return matchVend && matchTexto;
+      });
+
       board.innerHTML = ETAPAS.map((etapa, idxEtapa) => {
-        const cards = dealsCache.filter(d => d.etapa === etapa.id);
+        const cards = dealsFiltrados.filter(d => d.etapa === etapa.id);
         const proxEtapa = idxEtapa < 5 ? ETAPAS[idxEtapa + 1] : null;
         return `
           <div class="kanban-col bg-slate-900 border-t-2 ${etapa.cor} border-x border-b border-slate-800 rounded-xl p-3 flex flex-col shrink-0">
@@ -1820,15 +1973,113 @@
       if (res.ok) { await sincronizarVisaoGlobal(); carregarBudgetsSalvos(); showToast(`Orçamento ${data.budget.codigo_budget} gravado!`); }
     }
 
+    let budgetsSalvosCache = [];
+
     async function carregarBudgetsSalvos() {
       const res = await fetch('/api/budgets', { headers: { 'Authorization': `Bearer ${token}` } });
-      const list = await res.json();
-      document.getElementById('lista-budgets-salvos').innerHTML = list.map(b => `
-        <div class="p-2.5 bg-slate-950 border border-slate-800 rounded-lg">
-          <div class="flex justify-between font-bold text-cyan-400"><span>${b.codigo_budget}</span><span>${fmtBRL(b.valor_total)}</span></div>
-          <p class="text-white">${b.empresa_clinica}</p>
+      budgetsSalvosCache = await res.json();
+      document.getElementById('lista-budgets-salvos').innerHTML = budgetsSalvosCache.map(b => `
+        <div class="p-2.5 bg-slate-950 border border-slate-800 rounded-lg flex items-center justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2 font-bold text-cyan-400"><span>${b.codigo_budget}</span><span>${fmtBRL(b.valor_total)}</span></div>
+            <p class="text-white">${b.empresa_clinica}</p>
+          </div>
+          <button onclick="abrirPropostaPdfSalva('${b.id}')" title="Abrir Proposta PDF" class="px-2 py-1 bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-white rounded text-[11px] font-bold shrink-0 transition">
+            <i class="fa-solid fa-file-pdf mr-1"></i>PDF
+          </button>
         </div>
       `).join('');
+    }
+
+    function abrirPropostaPdfDoFormulario() {
+      const dealId = document.getElementById('budget-deal-select').value;
+      const deal = dealsCache.find(d => d.id === dealId);
+      const tipo = document.getElementById('budget-tipo-cliente').value;
+
+      const itens = [];
+      let totalGeral = 0;
+      let pesoGeral = 0;
+      catalogoCache.forEach(p => {
+        const qtd = budgetQuantidades[p.sku] || 0;
+        if (qtd > 0) {
+          const unit = Number(tipo === 'B2B' ? p.preco_b2b : p.preco_b2c);
+          const sub = unit * qtd;
+          totalGeral += sub;
+          pesoGeral += Number(p.peso_liquido_kg || 1) * qtd;
+          itens.push({ sku: p.sku, nome: p.nome, quantidade: qtd, preco_unitario: unit, total_item: sub });
+        }
+      });
+
+      if (!itens.length) {
+        showToast('Adicione ao menos 1 produto para gerar a proposta em PDF.');
+        return;
+      }
+
+      const hoje = new Date();
+      const validade = new Date(hoje.getTime() + 7 * 24 * 60 * 60 * 1000);
+      renderizarModalPropostaPdf({
+        codigo_budget: 'Q3D-PREV-' + hoje.toISOString().slice(2, 10).replace(/-/g, ''),
+        data_emissao: hoje.toLocaleDateString('pt-BR'),
+        data_validade: validade.toLocaleDateString('pt-BR'),
+        empresa: deal ? deal.empresa_clinica : 'Cliente / Clínica Odontológica',
+        contato: deal ? deal.nome_contato : 'A/C Departamento de Compras',
+        documento: deal ? deal.documento_cro_cnpj : 'Não informado',
+        tipo_cliente: tipo,
+        codigo_op: deal ? (deal.codigo_oportunidade || '#OP') : 'Avulso',
+        vendedor: deal ? deal.vendedor_nome : CURRENT_USER.nome,
+        itens: itens,
+        peso_kg: pesoGeral,
+        valor_total: totalGeral
+      });
+    }
+
+    function abrirPropostaPdfSalva(budgetId) {
+      const b = budgetsSalvosCache.find(x => x.id === budgetId);
+      if (!b) return;
+      let itens = [];
+      try { itens = Array.isArray(b.itens) ? b.itens : JSON.parse(b.itens || '[]'); } catch (e) {}
+      const pesoTotal = itens.reduce((acc, it) => acc + Number(it.quantidade || 0), 0);
+
+      renderizarModalPropostaPdf({
+        codigo_budget: b.codigo_budget,
+        data_emissao: b.criado_fmt || new Date().toLocaleDateString('pt-BR'),
+        data_validade: b.validade_fmt || '7 dias',
+        empresa: b.empresa_clinica,
+        contato: b.nome_contato || '',
+        documento: b.documento_cro_cnpj || '',
+        tipo_cliente: b.tipo_cliente || 'B2B',
+        codigo_op: b.codigo_oportunidade || '#OP',
+        vendedor: b.vendedor_nome || CURRENT_USER.nome,
+        itens: itens,
+        peso_kg: pesoTotal,
+        valor_total: b.valor_total
+      });
+    }
+
+    function renderizarModalPropostaPdf(dados) {
+      document.getElementById('pdf-codigo-proposta').innerText = dados.codigo_budget;
+      document.getElementById('pdf-data-emissao').innerText = dados.data_emissao;
+      document.getElementById('pdf-data-validade').innerText = dados.data_validade;
+      document.getElementById('pdf-cli-empresa').innerText = dados.empresa;
+      document.getElementById('pdf-cli-contato').innerText = dados.contato ? `Contato: ${dados.contato}` : '';
+      document.getElementById('pdf-cli-doc').innerText = dados.documento ? `CNPJ/CRO: ${dados.documento}` : '';
+      document.getElementById('pdf-tabela-tipo').innerText = dados.tipo_cliente;
+      document.getElementById('pdf-op-codigo').innerText = dados.codigo_op;
+      document.getElementById('pdf-vendedor-nome').innerText = dados.vendedor;
+      document.getElementById('pdf-peso-total').innerText = `${Number(dados.peso_kg || 0).toFixed(1)} kg`;
+      document.getElementById('pdf-valor-total').innerText = fmtBRL(dados.valor_total);
+
+      document.getElementById('pdf-tabela-itens').innerHTML = dados.itens.map(it => `
+        <tr>
+          <td class="py-2 px-3 font-mono font-bold text-slate-700">${it.sku}</td>
+          <td class="py-2 px-3 font-medium text-slate-900">${it.nome}</td>
+          <td class="py-2 px-3 text-center font-bold">${it.quantidade}</td>
+          <td class="py-2 px-3 text-right">${fmtBRL(it.preco_unitario)}</td>
+          <td class="py-2 px-3 text-right font-bold text-slate-900">${fmtBRL(it.total_item)}</td>
+        </tr>
+      `).join('');
+
+      document.getElementById('modal-proposta-pdf').classList.remove('hidden');
     }
 
     async function carregarFilaFaturamento() {

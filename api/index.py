@@ -1413,11 +1413,21 @@ def criar_budget_persistido(payload: BudgetCreateRequest, user: dict = Depends(r
 def listar_budgets(user: dict = Depends(get_current_user)):
     conn = get_db()
     rows = conn.run("""
-        SELECT b.id::text, b.codigo_budget, b.valor_total::float, b.status, a.empresa_clinica
+        SELECT b.id::text, b.codigo_budget, b.itens, b.desconto_percent::float,
+               b.valor_total::float, b.status,
+               TO_CHAR(b.validade_ate, 'DD/MM/YYYY') AS validade_fmt,
+               TO_CHAR(b.criado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY') AS criado_fmt,
+               a.empresa_clinica, a.nome_contato, a.documento_cro_cnpj, a.tipo_cliente,
+               a.whatsapp, a.cidade, a.uf,
+               u.nome AS vendedor_nome,
+               ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade
         FROM budgets b
         JOIN deals d ON d.id = b.deal_id
         JOIN accounts a ON a.id = d.account_id
-        WHERE b.tenant_id = :tid ORDER BY b.criado_em DESC LIMIT 20;
+        JOIN users u ON u.id = d.user_id
+        WHERE b.tenant_id = :tid
+        ORDER BY b.criado_em DESC
+        LIMIT 25;
     """, tid=user["tenant_id"])
     return rows_to_dicts(conn, rows)
 
