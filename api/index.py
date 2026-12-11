@@ -1137,7 +1137,7 @@ def listar_deals(user: dict = Depends(require_roles(["admin", "gestor", "vendedo
                ('#OP-' || COALESCE(d.numero_oportunidade::text, LEFT(d.id::text, 6))) AS codigo_oportunidade,
                d.titulo, d.etapa, d.valor_estimado::float, d.probabilidade,
                d.motivo_perda, d.observacao_perda, d.concorrente_citado, d.preco_concorrente_kg::float,
-               TO_CHAR(d.criado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') AS criado_em_fmt,
+               TO_CHAR(COALESCE((to_jsonb(d)->>'criado_em')::timestamptz, d.atualizado_em) AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') AS criado_em_fmt,
                TO_CHAR(d.atualizado_em AT TIME ZONE 'America/Sao_Paulo', 'DD/MM/YYYY HH24:MI') AS atualizado_em_fmt,
                a.id::text AS account_id, a.tipo_cliente, a.estagio_relacionamento,
                a.nome_contato, a.empresa_clinica, a.documento_cro_cnpj, a.whatsapp,
